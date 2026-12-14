@@ -54,7 +54,7 @@ CI は conda-forge のビルド済み PCL を使って Windows 版をビルド�
 同じ手順はローカルでも使え、何時間もかかる vcpkg のコンパイルを避けられます:
 
 ```powershell
-micromamba create -n pcl -c conda-forge pcl eigen flann libboost-devel qhull
+micromamba create -n pcl -c conda-forge pcl eigen flann libboost-devel qhull "fast_float=8"
 $env:PCL_ROOT = "$env:MAMBA_ROOT_PREFIX\envs\pcl\Library"
 pip install .
 ```

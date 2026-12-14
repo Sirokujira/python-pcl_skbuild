@@ -53,7 +53,7 @@ CI builds Windows against conda-forge's prebuilt PCL — the same recipe
 works locally and avoids the hours-long vcpkg compile:
 
 ```powershell
-micromamba create -n pcl -c conda-forge pcl eigen flann libboost-devel qhull
+micromamba create -n pcl -c conda-forge pcl eigen flann libboost-devel qhull "fast_float=8"
 $env:PCL_ROOT = "$env:MAMBA_ROOT_PREFIX\envs\pcl\Library"
 pip install .
 ```
