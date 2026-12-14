@@ -1,5 +1,7 @@
 # python-pcl_skbuild
 
+English | [日本語](README.ja.md)
+
 PCL ([Point Cloud Library](https://pointclouds.org/)) Python bindings built
 with **scikit-build + CMake + Cython**, with the Cython declaration files
 (`.pxd`) **auto-generated** by
