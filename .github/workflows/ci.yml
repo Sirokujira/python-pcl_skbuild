@@ -112,6 +112,10 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+      # fast_float: conda-forge's vtk 9.7.2 asks CMake for FastFloat 8 but
+      # lets the solver install 9.0, whose config refuses that request, and
+      # VTK::fast_float's link interface then names a missing target -- a
+      # CMake configure error inside PCLConfig.cmake's find_package(VTK).
       - name: Install PCL (prebuilt, conda-forge)
         uses: mamba-org/setup-micromamba@v2
         with:
@@ -123,6 +127,7 @@ jobs:
             flann
             libboost-devel
             qhull
+            fast_float=8
       - name: Build package
         shell: pwsh
         run: |
