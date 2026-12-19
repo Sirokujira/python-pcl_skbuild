@@ -233,7 +233,7 @@ converged, refined, _, _ = icp.icp(source.transform(transform), target)
 | 認識 | `GeometricConsistencyGrouping`、`Hough3DGrouping`(再現性あり。BOARD の穴検出はランダムなので任意)、`GreedyVerification`、`PapazovHV`、`GlobalHypothesesVerification`(PCL のクラスをコピーし、逆向きの法線判定を修正。PCL のままだと仮説をすべて採用するかすべて棄却する)、`pcl.match_descriptors`(FLANN)、`CRHAlignment`(2 つの CRH ヒストグラムからロール角の候補)、`TrimmedICP`、`pcl.occlusion_filter` / `get_occluded_cloud`(整列済みシーンに対して)、`ZBuffering`(整列していないシーンに対して。PCL の実装は誤った点を残すため、バッファはラッパー側で実装)、`ObjRecRANSAC`、`ImplicitShapeModelEstimation`(FPFH の視覚単語。学習、検出、保存 / 読み込み。libc++ では PCL のリーダーが非正規化数の重み以降をすべて 0 にしてしまうため、モデルはラッパー側で読む)、`LineRGBD`(カラー勾配 + 法線の LINEMOD、+ 半スケール不変な検出)、`DOTMOD`(PCL のカラー勾配 DOT モダリティを修正済み: pi = 4 tan 1 を使っており、clang でコンパイルできない) |
 | 2 次元 | `pcl.image_kernel`(Sobel、Prewitt、Roberts、微分、ガウシアン、LoG)、`pcl.image_convolve`(相関。clamp / mirror / zero の境界処理)、`pcl.image_edges`(Sobel / Prewitt / Roberts の勾配)、`pcl.image_canny`、`pcl.image_log`、`pcl.image_morphology`(グレー / 二値の収縮・膨張・オープニング・クロージング)、`pcl.image_binary_operation`、`pcl.structuring_element` |
 | 共通 | `PCA`、`pcl.line_line_intersection` / `plane_plane_intersection` / `three_planes_intersection`、`pcl.histogram_distance`(norms.h の 13 種すべて)、`pcl.transformation_from_correspondences`(重み付き)、`pcl.estimate_projection_matrix`(整列済み点群の P と K)、`pcl.poses_from_matches`(PosesFromMatches: 1、2、3 個の 6 自由度対応から姿勢仮説) |
-| 機械学習 | `pcl.kmeans`、`SVM`(libsvm: C / nu / one-class / 回帰、学習、確率付き分類、保存 / 読み込み。Windows を除く。後述)、`DenseCrf`(ガウシアンとバイラテラルのペアワイズ項、MAP と周辺分布) |
+| 機械学習 | `pcl.kmeans`、`SVM`(libsvm: C / nu / one-class / 回帰、学習、確率付き分類、保存 / 読み込み。Windows を除く。後述)、`DenseCrf`(ガウシアンとバイラテラルのペアワイズ項、MAP と周辺分布)、`CrfSegmentation`(少数の注釈付きの点から色付き点群にラベルを付ける。PCL のクラスは全体的に誤っているため、同じ処理の流れを `DenseCrf` の上で実装) |
 | outofcore | `OutofcoreOctree`(ディスク上の八分木の作成 / オープン、追加、範囲検索、ボクセル中心、詳細度)。PCL に outofcore がある場合のみで、PCL は VTK 付きのときしかこれをビルドしない |
 | ステレオ | `BlockBasedStereoMatching`、`AdaptiveCostSOStereoMatching`(視差マップ、色付き / 色なしの整列済み点群、メディアンフィルター)、`pcl.disparity_to_cloud`(+ 輝度)、`pcl.digital_elevation_map` |
 | 追跡 | `ParticleFilterTracker`、`KLDAdaptiveParticleFilterTracker`(`PointCloud` に対して、`add_HSVColorCoherence` 付きで `PointCloud_PointXYZRGBA` に対して、`add_NormalCoherence` 付きで `PointCloud_PointNormal` に対して。ボクセル対応の代わりに kd 木を使う `exact_coherence`)、`PyramidalKLTTracker`(整列済みカラーフレーム間の画素追跡 + それが示す剛体運動。PCL の実装は点をほとんど動かさないため、勾配と窓の配置を修正して動かしている) |
@@ -319,14 +319,6 @@ converged, refined, _, _ = icp.icp(source.transform(transform), target)
   12 個で失敗しました(すべて SVM か libsvm)。Windows では `pcl.SVM()` が
   `RuntimeError` を出します。`pcl.kmeans` と `DenseCrf` はエクスポートされており、
   Windows でも動きます。
-- **`CrfSegmentation`** — 誤ったラベルを返します。単項ポテンシャルで、注釈付きの
-  各点のエネルギーをそのラベル自身のスロットではなく `labels.size()`
-  (それまでに出てきたラベルの種類数)のスロットに入れており、出力では
-  `labels[r[i]]` がラベル一覧の末尾を越えて読みます。2 と 5 で注釈した 2 つの
-  色付きの塊で、PCL 1.14 に対してプレーンな C++ で測ったところ、1 つ目はすべて 0、
-  2 つ目はほとんど 0 で一部が 2 として返りました。設定していないカーネルの
-  パラメーターは未初期化で(`Permutohedral::init` で Eigen のアサーションが
-  プロセスを停止させます)、進捗を stdout に出力します。
 - **`CrfNormalSegmentation`** — `segmentPoints()` の中身が空です。
 - **`PlanarPolygonFusion`** — `addInputPolygons` は protected なベクターに追加する
   だけで、それを読む処理がなく、呼び出せる融合処理がありません。

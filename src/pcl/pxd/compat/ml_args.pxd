@@ -6,6 +6,8 @@
 from libcpp cimport bool
 from libcpp.string cimport string
 from libcpp.vector cimport vector
+from pcl.pxd.point_cloud cimport PointCloud
+from pcl.pxd.point_types cimport PointXYZRGB, Normal
 
 cdef extern from "pcl/compat/ml_args.h" namespace "pclcompat" nogil:
     void kmeans(const vector[float]& data, unsigned int n, unsigned int dim, unsigned int k, vector[float]& centroids, vector[int]& labels) except +
@@ -30,3 +32,5 @@ cdef extern from "pcl/compat/ml_args.h" namespace "pclcompat" nogil:
         void addPairwiseBilateral(float sx, float sy, float sz, float sr, float sg, float sb, float w) except +
         void mapInference(int iterations, float relax, vector[int]& labels) except +
         void inference(int iterations, float relax, vector[float]& probabilities) except +
+
+    bool crfSegment(const PointCloud[PointXYZRGB]& cloud, const PointCloud[Normal]& normals, const vector[unsigned int]& annotations, float leaf_x, float leaf_y, float leaf_z, const vector[float]& smoothness, const vector[float]& appearance, const vector[float]& surface, int iterations, vector[unsigned int]& out) except +

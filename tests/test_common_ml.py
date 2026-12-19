@@ -1,5 +1,6 @@
 """pcl/common algorithms (PCA, intersections, norms, rigid motion,
-projection matrix) and pcl/ml (k-means, SVM, DenseCrf)."""
+projection matrix) and pcl/ml (k-means, SVM, DenseCrf,
+CrfSegmentation)."""
 
 import sys
 
@@ -248,3 +249,120 @@ def test_dense_crf_smooths_noisy_labels():
     assert np.allclose(marginals.sum(axis=1), 1, atol=1e-5)
     with pytest.raises(RuntimeError, match="Colours"):
         crf.add_PairwiseBilateral(3, 3, 3, 10, 10, 10, 1)
+
+
+# --- CrfSegmentation ---------------------------------------------------------
+
+
+def _colour_cloud(xyz, rgb):
+    cloud = pcl.PointCloud_PointXYZRGB()
+    cloud.from_rgb_array(np.asarray(xyz, np.float32),
+                         np.asarray(rgb, np.uint8))
+    return cloud
+
+
+def _two_blobs(gap=0.02, seed=0):
+    """A red and a blue 10 cm square, side by side `gap` apart, with the
+    first 30 points of each annotated 2 and 5."""
+    rng = np.random.RandomState(seed)
+    xyz, rgb, ann = [], [], []
+    for blob, (colour, label) in enumerate((((230, 20, 20), 2),
+                                            ((20, 20, 230), 5))):
+        p = rng.rand(1500, 3) * [0.1, 0.1, 0.0] + [blob * (0.1 + gap), 0, 0]
+        xyz.append(p)
+        rgb.append(np.tile(colour, (1500, 1)))
+        a = np.zeros(1500, np.uint32)
+        a[:30] = label
+        ann.append(a)
+    return (_colour_cloud(np.vstack(xyz), np.vstack(rgb)),
+            np.concatenate(ann))
+
+
+def test_crf_segmentation_spreads_sparse_annotations():
+    """PCL's own class returns only 0 and 5 here (plain C++, 1.14)."""
+    cloud, ann = _two_blobs()
+    crf = pcl.CrfSegmentation(cloud)
+    crf.set_Annotations(ann)
+    crf.set_VoxelGridLeafSize(0.01, 0.01, 0.01)
+    labels = crf.segment()
+    assert labels.dtype == np.uint32 and labels.shape == (3000,)
+    assert (labels[:1500] == 2).all() and (labels[1500:] == 5).all()
+
+
+def test_crf_segmentation_follows_colour_where_the_blobs_touch():
+    """No gap: positions alone cannot tell the halves apart, colour can."""
+    cloud, ann = _two_blobs(gap=0.0)
+    xyz = cloud.to_xyz_array()
+    # annotate only the outer edges
+    ann[:] = 0
+    ann[:1500][xyz[:1500, 0] < 0.02] = 2
+    ann[1500:][xyz[1500:, 0] > 0.18] = 5
+    crf = pcl.CrfSegmentation(cloud)
+    crf.set_Annotations(ann)
+    crf.set_VoxelGridLeafSize(0.01, 0.01, 0.01)
+    labels = crf.segment()
+    assert np.mean(labels[:1500] == 2) > 0.95
+    assert np.mean(labels[1500:] == 5) > 0.95
+
+
+def test_crf_segmentation_with_normals_and_settings():
+    cloud, ann = _two_blobs()
+    normals = np.zeros((3000, 4), np.float32)
+    normals[:, 2] = 1
+    crf = pcl.CrfSegmentation()
+    crf.set_InputCloud(cloud)
+    crf.set_NormalCloud(pcl.PointCloud_Normal(normals))
+    crf.set_Annotations(ann)
+    crf.set_VoxelGridLeafSize(0.01, 0.01, 0.01)
+    assert crf.get_VoxelGridLeafSize() == pytest.approx((0.01,) * 3)
+    crf.set_SmoothnessKernelParameters(3, 3, 3, 2)
+    crf.set_AppearanceKernelParameters(20, 20, 20, 10, 10, 10, 1.3)
+    crf.set_SurfaceKernelParameters(3, 3, 3, 0.1, 0.1, 0.1, 1.0)
+    crf.set_NumberOfIterations(5)
+    labels = crf.segment()
+    assert (labels[:1500] == 2).all() and (labels[1500:] == 5).all()
+
+
+def test_crf_segmentation_labels_nan_points_zero():
+    cloud, ann = _two_blobs()
+    xyz = cloud.to_xyz_array()
+    xyz[7] = np.nan
+    cloud = _colour_cloud(xyz, cloud.to_rgb_array())
+    crf = pcl.CrfSegmentation(cloud)
+    crf.set_Annotations(ann)
+    crf.set_VoxelGridLeafSize(0.01, 0.01, 0.01)
+    labels = crf.segment()
+    assert labels[7] == 0
+    assert (np.delete(labels[:1500], 7) == 2).all()
+
+
+def test_crf_segmentation_checks_its_inputs():
+    cloud, ann = _two_blobs()
+    crf = pcl.CrfSegmentation()
+    with pytest.raises(RuntimeError, match="set_InputCloud"):
+        crf.segment()
+    crf.set_InputCloud(cloud)
+    with pytest.raises(RuntimeError, match="set_Annotations"):
+        crf.segment()
+    crf.set_Annotations(ann[:10])
+    with pytest.raises(ValueError, match="match the cloud"):
+        crf.segment()
+    one = ann.copy()
+    one[one == 5] = 2
+    crf.set_Annotations(one)
+    with pytest.raises(ValueError, match="two distinct"):
+        crf.segment()
+    crf.set_Annotations(ann)
+    crf.set_NormalCloud(pcl.PointCloud_Normal(np.zeros((5, 4), np.float32)))
+    with pytest.raises(ValueError, match="normals"):
+        crf.segment()
+    with pytest.raises(ValueError):
+        crf.set_Annotations(np.array([-1, 2]))
+    with pytest.raises(ValueError):
+        crf.set_VoxelGridLeafSize(0, 0.01, 0.01)
+    with pytest.raises(ValueError):
+        crf.set_SmoothnessKernelParameters(0, 3, 3, 1)
+    with pytest.raises(ValueError):
+        crf.set_AppearanceKernelParameters(1, 1, 1, 1, 1, 1, -1)
+    with pytest.raises(ValueError):
+        crf.set_NumberOfIterations(0)

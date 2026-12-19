@@ -6,6 +6,9 @@
 #include <string>
 #include <vector>
 
+#include <pcl/point_cloud.h>
+#include <pcl/point_types.h>
+
 namespace pclcompat {
 
 void kmeans(const std::vector<float>& data, unsigned int n, unsigned int dim,
@@ -40,5 +43,15 @@ public:
     void mapInference(int iterations, float relax, std::vector<int>& labels);
     void inference(int iterations, float relax, std::vector<float>& probabilities);
 };
+
+// CrfSegmentation's pipeline on pcl::DenseCrf; see the shim.
+bool crfSegment(const pcl::PointCloud<pcl::PointXYZRGB>& cloud,
+                const pcl::PointCloud<pcl::Normal>& normals,
+                const std::vector<unsigned int>& annotations,
+                float leaf_x, float leaf_y, float leaf_z,
+                const std::vector<float>& smoothness,
+                const std::vector<float>& appearance,
+                const std::vector<float>& surface, int iterations,
+                std::vector<unsigned int>& out);
 
 }  // namespace pclcompat
