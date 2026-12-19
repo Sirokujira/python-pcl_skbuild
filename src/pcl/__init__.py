@@ -284,7 +284,7 @@ from ._common import (
     three_planes_intersection,
     transformation_from_correspondences,
 )
-from ._ml import SVM, DenseCrf, kmeans
+from ._ml import SVM, CrfSegmentation, DenseCrf, kmeans
 try:
     # built only where PCL has outofcore (it needs VTK); see CMakeLists.txt
     from ._outofcore import OutofcoreOctree
@@ -651,7 +651,7 @@ __all__ = [
     "line_line_intersection", "plane_plane_intersection",
     "poses_from_matches", "three_planes_intersection",
     "transformation_from_correspondences",
-    "SVM", "DenseCrf", "kmeans", "texture_mesh_with_cameras",
+    "SVM", "DenseCrf", "CrfSegmentation", "kmeans", "texture_mesh_with_cameras",
     "read_pclzf_image", "write_pclzf_bayer8", "write_pclzf_yuv422",
     "KLDAdaptiveParticleFilterTracker",
     "PyramidalKLTTracker",

@@ -1,19 +1,25 @@
 # distutils: language = c++
 # cython: language_level=3
-"""pcl/ml: k-means, the libsvm wrapper (pcl::SVMTrain / SVMClassify)
-and the fully connected CRF (pcl::DenseCrf).
+"""pcl/ml: k-means, the libsvm wrapper (pcl::SVMTrain / SVMClassify),
+the fully connected CRF (pcl::DenseCrf) and CRF segmentation on top of
+it (pcl::CrfSegmentation's pipeline).
 
 PCL's decision trees, forests and ferns are frameworks to be specialised
 with C++ feature handlers and are not wrapped (see the README).
 Everything goes through pcl/compat/ml_args.h.
 """
 
+from cython.operator cimport dereference as deref
 from libcpp cimport bool as cbool
 from libcpp.string cimport string
 from libcpp.vector cimport vector
 
 from pcl.pxd.compat.ml_args cimport (
-    FullyConnectedCrf, SupportVectorMachine, kmeans as c_kmeans)
+    FullyConnectedCrf, SupportVectorMachine, crfSegment, kmeans as c_kmeans)
+from pcl.pxd.point_cloud cimport PointCloud as cPointCloud
+from pcl.pxd.point_types cimport Normal, PointXYZRGB
+
+from pcl._pointtypes cimport PointCloud_Normal, PointCloud_PointXYZRGB
 
 
 cdef _rows(data, str what="data"):
@@ -252,3 +258,148 @@ cdef class DenseCrf:
             self.me.inference(iterations, relax, probabilities)
         return np.asarray(probabilities, dtype=np.float32).reshape(self.n,
                                                                    self.m)
+
+
+cdef _positive(values, str what):
+    for v in values:
+        if not v > 0:
+            raise ValueError("%s must be positive" % what)
+
+
+cdef _non_negative(float w):
+    if w < 0:
+        raise ValueError("kernel weight must be non-negative")
+
+
+cdef class CrfSegmentation:
+    """Label a coloured cloud from a few annotated points with a dense CRF
+    (pcl::CrfSegmentation's pipeline): the cloud is voxelized, each
+    voxel holding annotated points is pinned (probability 0.9) to their
+    majority label, and mean-field inference over a smoothness (position)
+    kernel, an appearance (position + colour) kernel and, with normals,
+    a surface (position + normal) kernel spreads the labels.
+
+        crf = pcl.CrfSegmentation(cloud)            # PointCloud_PointXYZRGB
+        crf.set_Annotations(labels)                 # (n,), 0 = unknown
+        crf.set_VoxelGridLeafSize(0.01, 0.01, 0.01)
+        labels = crf.segment()                      # (n,) uint32
+
+    Kernel widths are in voxels for positions, 0..255 for colour and
+    unit-normal components for normals; the weights scale each term.
+    The defaults are the values PCL's own code was written with
+    (smoothness 3 voxels, weight 2; appearance 20 voxels and 10 colour
+    levels, weight 1.3); the surface kernel is off until its weight is set.
+
+    PCL's class is wrong throughout (1.11 through master; measured in
+    plain C++ on two colour blobs annotated 2 and 5, it returned only 0
+    and 5): each annotated voxel's energy goes to slot "number of labels
+    seen so far" instead of its label's, the output indexes past its
+    label list, grid coordinates are computed from (x, y, y), positions
+    come from the annotation cloud's voxels and colours from the input
+    cloud's as if they lined up, kernel parameters are uninitialised,
+    label 1 is hard-coded as unreliable, and it prints progress to
+    stdout. The wrapper runs the same pipeline on pcl::DenseCrf with one
+    voxel grid for everything, one CRF label per distinct annotation, and
+    a label for every input point (0 for points without finite
+    coordinates) rather than one per voxel.
+    """
+
+    cdef PointCloud_PointXYZRGB cloud
+    cdef PointCloud_Normal normals
+    cdef object annotations
+    cdef float leaf[3]
+    cdef vector[float] smoothness
+    cdef vector[float] appearance
+    cdef vector[float] surface
+    cdef int iterations
+
+    def __cinit__(self, PointCloud_PointXYZRGB cloud=None):
+        self.cloud = cloud
+        self.normals = None
+        self.annotations = None
+        self.leaf = [0.001, 0.001, 0.001]      # PCL's default
+        self.smoothness = [3.0, 3.0, 3.0, 2.0]
+        self.appearance = [20.0, 20.0, 20.0, 10.0, 10.0, 10.0, 1.3]
+        self.surface = [3.0, 3.0, 3.0, 0.1, 0.1, 0.1, 0.0]
+        self.iterations = 10
+
+    def set_InputCloud(self, PointCloud_PointXYZRGB cloud not None):
+        self.cloud = cloud
+
+    def set_NormalCloud(self, PointCloud_Normal normals):
+        """One normal per point, for the surface kernel (None removes)."""
+        self.normals = normals
+
+    def set_Annotations(self, labels):
+        """One label per point; 0 means unknown. At least two distinct
+        non-zero labels are needed."""
+        import numpy as np
+        arr = np.asarray(labels)
+        if arr.ndim != 1:
+            raise ValueError("labels must be a 1-D array, one per point")
+        if arr.size and (arr.min() < 0 or arr.max() > 0xFFFFFFFF):
+            raise ValueError("labels must be non-negative 32-bit values")
+        self.annotations = arr.astype(np.uint32)
+
+    def set_VoxelGridLeafSize(self, float x, float y, float z):
+        if not (x > 0 and y > 0 and z > 0):
+            raise ValueError("leaf sizes must be positive")
+        self.leaf = [x, y, z]
+
+    def get_VoxelGridLeafSize(self):
+        return (self.leaf[0], self.leaf[1], self.leaf[2])
+
+    def set_SmoothnessKernelParameters(self, float sx, float sy, float sz,
+                                       float w):
+        _positive((sx, sy, sz), "kernel widths")
+        _non_negative(w)
+        self.smoothness = [sx, sy, sz, w]
+
+    def set_AppearanceKernelParameters(self, float sx, float sy, float sz,
+                                       float sr, float sg, float sb, float w):
+        _positive((sx, sy, sz, sr, sg, sb), "kernel widths")
+        _non_negative(w)
+        self.appearance = [sx, sy, sz, sr, sg, sb, w]
+
+    def set_SurfaceKernelParameters(self, float sx, float sy, float sz,
+                                    float snx, float sny, float snz, float w):
+        _positive((sx, sy, sz, snx, sny, snz), "kernel widths")
+        _non_negative(w)
+        self.surface = [sx, sy, sz, snx, sny, snz, w]
+
+    def set_NumberOfIterations(self, int n):
+        if n < 1:
+            raise ValueError("the number of iterations must be positive")
+        self.iterations = n
+
+    def segment(self):
+        """A label per input point, ``(n,)`` uint32."""
+        import numpy as np
+        if self.cloud is None:
+            raise RuntimeError("set_InputCloud(...) is required first")
+        if self.annotations is None:
+            raise RuntimeError("set_Annotations(...) is required first")
+        cdef Py_ssize_t n = self.cloud.size
+        if self.annotations.shape[0] != n:
+            raise ValueError("annotations must match the cloud: %d points, "
+                             "%d labels" % (n, self.annotations.shape[0]))
+        cdef cPointCloud[Normal] no_normals
+        cdef cPointCloud[Normal]* normals = &no_normals
+        if self.normals is not None:
+            if self.normals.size != n:
+                raise ValueError("normals must match the cloud: %d points, "
+                                 "%d normals" % (n, self.normals.size))
+            normals = self.normals.ptr()
+        cdef cPointCloud[PointXYZRGB]* points = self.cloud.ptr()
+        cdef vector[unsigned int] ann = self.annotations.tolist()
+        cdef vector[unsigned int] out
+        cdef cbool ok
+        with nogil:
+            ok = crfSegment(deref(points), deref(normals), ann, self.leaf[0],
+                            self.leaf[1], self.leaf[2], self.smoothness,
+                            self.appearance, self.surface, self.iterations,
+                            out)
+        if not ok:
+            raise ValueError("annotate points with at least two distinct "
+                             "non-zero labels")
+        return np.asarray(out, dtype=np.uint32)

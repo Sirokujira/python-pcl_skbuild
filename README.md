@@ -232,7 +232,7 @@ converged, refined, _, _ = icp.icp(source.transform(transform), target)
 | recognition | `GeometricConsistencyGrouping`, `Hough3DGrouping` (repeatable; BOARD hole detection optional, since it is random), `GreedyVerification`, `PapazovHV`, `GlobalHypothesesVerification` (PCL's class copied with its inverted normal test fixed: as shipped it keeps or drops every hypothesis), `pcl.match_descriptors` (FLANN), `CRHAlignment` (roll candidates from two CRH histograms), `TrimmedICP`, `pcl.occlusion_filter` / `get_occluded_cloud` (against an organized scene), `ZBuffering` (against an unorganized one; PCL's keeps the wrong points, so the buffer is the wrapper's), `ObjRecRANSAC`, `ImplicitShapeModelEstimation` (FPFH words; train, find, save / load; the model is read by the wrapper, as PCL's reader zero-fills everything after a subnormal weight under libc++), `LineRGBD` (LINEMOD on colour gradients + normals, + semi-scale-invariant detection), `DOTMOD` (with PCL's colour-gradient DOT modality corrected: it uses pi = 4 tan 1 and does not compile with clang) |
 | 2d | `pcl.image_kernel` (Sobel, Prewitt, Roberts, derivatives, Gaussian, LoG), `pcl.image_convolve` (correlation; clamp / mirror / zero borders), `pcl.image_edges` (Sobel / Prewitt / Roberts gradients), `pcl.image_canny`, `pcl.image_log`, `pcl.image_morphology` (gray and binary erosion / dilation / opening / closing), `pcl.image_binary_operation`, `pcl.structuring_element` |
 | common | `PCA`, `pcl.line_line_intersection` / `plane_plane_intersection` / `three_planes_intersection`, `pcl.histogram_distance` (all 13 of norms.h), `pcl.transformation_from_correspondences` (weighted), `pcl.estimate_projection_matrix` (P and K of an organized cloud), `pcl.poses_from_matches` (PosesFromMatches: pose hypotheses from 1, 2 or 3 6-DoF matches) |
-| ml | `pcl.kmeans`, `SVM` (libsvm: C / nu / one-class / regression, train, classify with probabilities, save / load) (not on Windows, see below), `DenseCrf` (Gaussian and bilateral pairwise terms, MAP and marginals) |
+| ml | `pcl.kmeans`, `SVM` (libsvm: C / nu / one-class / regression, train, classify with probabilities, save / load) (not on Windows, see below), `DenseCrf` (Gaussian and bilateral pairwise terms, MAP and marginals), `CrfSegmentation` (labels a coloured cloud from a few annotated points; PCL's pipeline on `DenseCrf`, since PCL's class is wrong throughout) |
 | outofcore | `OutofcoreOctree` (create / open a disk-backed octree, add, box queries, voxel centres, level of detail) -- only where PCL has outofcore, which it builds only with VTK |
 | stereo | `BlockBasedStereoMatching`, `AdaptiveCostSOStereoMatching` (disparity map, organized cloud with or without colour, median filter), `pcl.disparity_to_cloud` (+ intensity), `pcl.digital_elevation_map` |
 | tracking | `ParticleFilterTracker`, `KLDAdaptiveParticleFilterTracker` (on `PointCloud`, on `PointCloud_PointXYZRGBA` with `add_HSVColorCoherence`, on `PointCloud_PointNormal` with `add_NormalCoherence`; `exact_coherence` for kd-tree instead of voxel pairing), `PyramidalKLTTracker` (pixels across organized colour frames + the rigid motion they imply; PCL's own barely moves a point, so it runs with its gradients and window placement corrected) |
@@ -320,14 +320,6 @@ Windows) installed into the `pcl` package.
   unresolved externals, all SVM or libsvm. `pcl.SVM()` raises
   `RuntimeError` on Windows; `pcl.kmeans` and `DenseCrf` are exported and
   work there.
-- **`CrfSegmentation`** — returns wrong labels. Its unary potentials
-  put each annotated point's energy in slot `labels.size()` (the number
-  of distinct labels seen so far) instead of that label's own slot, and
-  the output reads `labels[r[i]]` past the end of the label list. Measured
-  in plain C++ against 1.14 on two coloured blobs annotated 2 and 5: the
-  first came back all 0, the second mostly 0 and partly 2. Unset kernel
-  parameters are uninitialised (an Eigen assertion aborts the process in
-  `Permutohedral::init`), and it writes progress lines to stdout.
 - **`CrfNormalSegmentation`** — `segmentPoints()` has an empty body.
 - **`PlanarPolygonFusion`** — `addInputPolygons` only appends to a
   protected vector and nothing reads it back; there is no fusion to call.

@@ -323,9 +323,18 @@ refined wall ended on the image corner and got an empty contour); the
 shim re-traces from the raster-last one. `pcl::Kmeans` divides by an
 empty cluster's size, so `UnaryClassifier` training can return a NaN
 centre that then poisons the chi-square search; the wrapper replaces
-it with a duplicate centre of the same set. `CrfSegmentation` is not
-wrapped: its unary potentials land in the wrong slots and its output
-labels were wrong in every C++ run.
+it with a duplicate centre of the same set. `CrfSegmentation` is wrong
+throughout (1.11 through master): each annotated voxel's energy lands
+in slot "labels seen so far" instead of its label's, the output reads
+`labels[r[i]]` past the label list, grid coordinates come from
+`(x, y, y)`, positions from the annotation cloud's voxels and colours
+from the input cloud's as if the two lined up, kernel parameters are
+uninitialised, label 1 is hard-coded as unreliable, and it prints to
+stdout (plain C++, two colour blobs annotated 2 and 5: only 0s and
+5s came back). Its members are protected but every step is wrong, so
+`ml_args.h`'s `crfSegment` runs the same pipeline on `pcl::DenseCrf`
+(exported, so Windows too): one voxel grid, majority label per voxel,
+one CRF label per distinct annotation, a label per input point.
 
 The io batch: `saveIFSFile<PointXYZ>` writes `PCLPointCloud2::data`
 verbatim, PointXYZ's padding float included, while the reader takes 12

@@ -24,10 +24,18 @@
 //   is marked, no module outside pcl_ml can link them (MSVC: 12
 //   unresolved externals). SupportVectorMachine's constructor throws
 //   there; Kmeans and DenseCrf are exported and work everywhere.
+// - CrfSegmentation is wrong throughout (see crfSegment below); its
+//   pipeline runs here on pcl::DenseCrf instead.
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
+#include <map>
+#include <set>
+#include <tuple>
 #include <string>
 #include <vector>
 
@@ -36,6 +44,8 @@
 
 #include <pcl/ml/densecrf.h>
 #include <pcl/ml/kmeans.h>
+#include <pcl/point_cloud.h>
+#include <pcl/point_types.h>
 #ifndef _WIN32
 #include <pcl/ml/svm_wrapper.h>
 #else
@@ -328,5 +338,165 @@ private:
     int n_;
     int m_;
 };
+
+// --- CrfSegmentation --------------------------------------------------------------
+
+/// pcl::CrfSegmentation's pipeline -- voxelize, unary energies from
+/// annotated points, a dense CRF with smoothness, appearance and surface
+/// kernels, MAP labels -- run on pcl::DenseCrf with PCL's faults fixed.
+/// PCL's class (1.11 through master) puts each annotated voxel's energy
+/// in slot labels.size() instead of the label's own slot, reads
+/// labels[r[i]] past the end of its label list, computes grid
+/// coordinates from (x, y, y), takes them from the annotation cloud's
+/// voxels and the colours from the input cloud's as if the two lined
+/// up, leaves its kernel parameters uninitialised, gives label 1 a
+/// hard-coded low confidence, and prints progress to std::cout. Here
+/// one grid holds everything, a voxel's label is the majority of its
+/// annotated points, there are exactly as many CRF labels as distinct
+/// annotations, every input point gets its voxel's result (0 for a
+/// point with no finite coordinates), and the weights are the caller's.
+///
+/// `annotations` holds one label per point, 0 = unknown. `normals` is
+/// empty or one per point; the surface kernel is added only with
+/// normals and a positive weight. Kernel parameters are in voxels for
+/// positions, 0..255 for colours and unit-normal components for normals
+/// (pcl::DenseCrf's units). Returns false (out empty) when fewer than
+/// two distinct labels are annotated.
+inline bool crfSegment(const pcl::PointCloud<pcl::PointXYZRGB>& cloud,
+                       const pcl::PointCloud<pcl::Normal>& normals,
+                       const std::vector<unsigned int>& annotations,
+                       float leaf_x, float leaf_y, float leaf_z,
+                       const std::vector<float>& smoothness,
+                       const std::vector<float>& appearance,
+                       const std::vector<float>& surface, int iterations,
+                       std::vector<unsigned int>& out) {
+    using Vec3i = std::vector<Eigen::Vector3i, Eigen::aligned_allocator<Eigen::Vector3i>>;
+    using Vec3f = std::vector<Eigen::Vector3f, Eigen::aligned_allocator<Eigen::Vector3f>>;
+    out.clear();
+    const std::size_t n = cloud.size();
+    const bool use_normals = !normals.empty();
+    // voxel of every finite point, in a grid anchored at the minimum
+    std::vector<Eigen::Vector3i> ijk(n);
+    std::vector<bool> valid(n, false);
+    Eigen::Vector3i lo = Eigen::Vector3i::Constant(std::numeric_limits<int>::max());
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& p = cloud[i];
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+            continue;
+        }
+        ijk[i] = Eigen::Vector3i(static_cast<int>(std::floor(p.x / leaf_x)),
+                                 static_cast<int>(std::floor(p.y / leaf_y)),
+                                 static_cast<int>(std::floor(p.z / leaf_z)));
+        lo = lo.cwiseMin(ijk[i]);
+        valid[i] = true;
+    }
+    std::map<std::tuple<int, int, int>, int> voxel_of;
+    std::vector<int> voxel(n, -1);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!valid[i]) {
+            continue;
+        }
+        const Eigen::Vector3i c = ijk[i] - lo;
+        const auto key = std::make_tuple(c.x(), c.y(), c.z());
+        auto it = voxel_of.find(key);
+        if (it == voxel_of.end()) {
+            it = voxel_of.emplace(key, static_cast<int>(voxel_of.size())).first;
+        }
+        voxel[i] = it->second;
+    }
+    const int nv = static_cast<int>(voxel_of.size());
+    Vec3i coords(nv), colours(nv);
+    Vec3f mean_normals(nv, Eigen::Vector3f::Zero());
+    std::vector<Eigen::Vector3d> colour_sum(nv, Eigen::Vector3d::Zero());
+    std::vector<int> count(nv, 0);
+    std::vector<std::map<unsigned int, int>> votes(nv);
+    std::set<unsigned int> distinct;
+    for (const auto& kv : voxel_of) {
+        coords[kv.second] = Eigen::Vector3i(std::get<0>(kv.first),
+                                            std::get<1>(kv.first),
+                                            std::get<2>(kv.first));
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        const int v = voxel[i];
+        if (v < 0) {
+            continue;
+        }
+        colour_sum[v] += Eigen::Vector3d(cloud[i].r, cloud[i].g, cloud[i].b);
+        ++count[v];
+        if (use_normals) {
+            const Eigen::Vector3f nn = normals[i].getNormalVector3fMap();
+            if (nn.allFinite()) {
+                mean_normals[v] += nn;
+            }
+        }
+        if (annotations[i] != 0) {
+            ++votes[v][annotations[i]];
+            distinct.insert(annotations[i]);
+        }
+    }
+    if (distinct.size() < 2) {
+        return false;
+    }
+    const std::vector<unsigned int> labels(distinct.begin(), distinct.end());
+    const int nl = static_cast<int>(labels.size());
+    // PCL's unary energies: 0.9 on the annotated label, the rest spread
+    const float gt = 0.9f;
+    const float u_energy = -std::log(1.0f / nl);
+    const float n_energy = -std::log((1.0f - gt) / (nl - 1));
+    const float p_energy = -std::log(gt);
+    std::vector<float> unary(static_cast<std::size_t>(nv) * nl, u_energy);
+    for (int v = 0; v < nv; ++v) {
+        const Eigen::Vector3d c = colour_sum[v] / count[v];
+        colours[v] = Eigen::Vector3i(static_cast<int>(std::lround(c.x())),
+                                     static_cast<int>(std::lround(c.y())),
+                                     static_cast<int>(std::lround(c.z())));
+        if (mean_normals[v].norm() > 0) {
+            mean_normals[v].normalize();
+        }
+        if (votes[v].empty()) {
+            continue;
+        }
+        unsigned int best = 0;
+        int most = 0;
+        for (const auto& vote : votes[v]) {
+            if (vote.second > most) {
+                best = vote.first;
+                most = vote.second;
+            }
+        }
+        const int slot = static_cast<int>(
+            std::lower_bound(labels.begin(), labels.end(), best) - labels.begin());
+        for (int l = 0; l < nl; ++l) {
+            unary[static_cast<std::size_t>(v) * nl + l] = l == slot ? p_energy : n_energy;
+        }
+    }
+    pcl::DenseCrf crf(nv, nl);
+    crf.setUnaryEnergy(unary);
+    crf.setDataVector(coords);
+    crf.setColorVector(colours);
+    crf.addPairwiseGaussian(smoothness[0], smoothness[1], smoothness[2], smoothness[3]);
+    crf.addPairwiseBilateral(appearance[0], appearance[1], appearance[2],
+                             appearance[3], appearance[4], appearance[5],
+                             appearance[6]);
+    if (use_normals && surface[6] > 0) {
+        crf.addPairwiseNormals(coords, mean_normals, surface[0], surface[1],
+                               surface[2], surface[3], surface[4], surface[5],
+                               surface[6]);
+    }
+    std::vector<int> result(nv, 0);
+    {
+        std::streambuf* saved = std::cout.rdbuf(nullptr);
+        crf.mapInference(iterations, result);
+        std::cout.rdbuf(saved);
+        std::cout.clear();
+    }
+    out.assign(n, 0);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (voxel[i] >= 0) {
+            out[i] = labels[result[voxel[i]]];
+        }
+    }
+    return true;
+}
 
 }  // namespace pclcompat

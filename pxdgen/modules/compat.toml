@@ -158,6 +158,10 @@ path = "headers/pcl/compat/ml_args.h"
 extern_from = "pcl/compat/ml_args.h"
 output = "../src/pcl/pxd/compat/ml_args.pxd"
 namespaces = ["pclcompat"]
+extra_cimports = [
+    "from pcl.pxd.point_types cimport PointXYZRGB, Normal",
+    "from pcl.pxd.point_cloud cimport PointCloud",
+]
 
 [[headers]]
 path = "headers/pcl/compat/outofcore_args.h"
