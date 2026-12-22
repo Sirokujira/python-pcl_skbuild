@@ -57,6 +57,34 @@ jobs:
       - name: Verify committed pxd are up to date & wrapper transpiles
         run: pytest tests/test_pxd_pipeline.py -v
 
+  # The same header jobs through cppast2autopxd's C++ backend, held to the
+  # committed (libclang) output. The test skips where the tool is absent,
+  # which was everywhere in CI: a bool constant broke the C++ output and
+  # nothing here noticed. One OS is enough, the output does not depend on it.
+  pxd-parity:
+    name: pxd-parity / ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install clang and the LLVM development files
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang llvm-dev libclang-dev
+      - name: Install cppast2autopxd, its C++ tool and test deps
+        run: |
+          git clone --depth 1 https://github.com/sirokujira/cppast2autopxd.git "$RUNNER_TEMP/cppast2autopxd"
+          pip install "$RUNNER_TEMP/cppast2autopxd" "$RUNNER_TEMP/cppast2autopxd/cpp"
+          pip install cython pytest
+      - name: Both backends agree on every header
+        run: |
+          python -c "from cppast2autopxd.cppast_backend import find_cppast_tool as f; assert f(), 'no cppast_autopxd: the test would skip'"
+          pytest tests/test_pxd_pipeline.py -v -k parity
+
   # Full build against real PCL headers/libraries.
   build:
     name: build / ${{ matrix.os }}

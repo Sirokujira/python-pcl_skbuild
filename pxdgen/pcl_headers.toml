@@ -22,11 +22,6 @@
 [generator]
 std = "c++14"
 include_dirs = ["headers"]
-# MSVC's STL static_asserts that the parsing Clang is new enough (Visual
-# Studio 18 / MSVC 14.52 wants Clang 22; the libclang wheel is older), and
-# the mirror headers include it on Windows. This define is MSVC STL's own
-# switch to skip that check; it changes nothing that is generated.
-defines = ["_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"]
 nogil = true
 except_plus = true
 

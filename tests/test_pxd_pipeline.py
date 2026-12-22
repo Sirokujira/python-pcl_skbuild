@@ -111,6 +111,7 @@ def test_pxd_subpackages_are_importable():
 # is absent and gates where it is present.
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 
 def _cppast_tool():
@@ -188,8 +189,11 @@ def test_cppast_backend_parity(tmp_path):
 
     out_root = tmp_path / "gen"
     problems = []
-    for job in cfg.headers:
-        result = generate_job_cppast(cfg, job)
+    # each job is a subprocess of its own, so threads are enough to overlap
+    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+        results = list(pool.map(lambda j: generate_job_cppast(cfg, j),
+                                cfg.headers))
+    for job, result in zip(cfg.headers, results):
         rel = os.path.relpath(job.output, os.path.join(ROOT, "src"))
         skipped = [w for w in result.warnings if w.startswith("skipped:")]
         if skipped:
@@ -211,15 +215,24 @@ def test_cppast_backend_parity(tmp_path):
         pytest.skip("cython missing")
     for d, _, _ in os.walk(out_root / "pcl"):
         open(os.path.join(d, "__init__.pxd"), "a").close()
-    failures = []
-    for job in cfg.headers:
+
+    def cython_error(numbered):
+        n, job = numbered
         rel = os.path.relpath(job.output, os.path.join(ROOT, "src"))
         proc = subprocess.run(
             [sys.executable, "-m", "cython", "--cplus", "-3",
-             "-I", str(out_root), "-o", str(tmp_path / "x.cpp"),
+             "-I", str(out_root), "-o", str(tmp_path / f"x{n}.cpp"),
              str(out_root / rel)],
             capture_output=True, text=True,
         )
         if proc.returncode != 0:
-            failures.append(f"{rel}:\n{proc.stderr.strip().splitlines()[-1]}")
+            # the last line can be a warning; show the error itself
+            text = proc.stderr.strip().splitlines()
+            errors = [t for t in text if ".pxd:" in t
+                      and not t.startswith("warning:")]
+            return f"{rel}:\n" + "\n".join(errors or text[-1:])
+
+    with ThreadPoolExecutor(os.cpu_count() or 1) as pool:
+        failures = [f for f in pool.map(cython_error, enumerate(cfg.headers))
+                    if f]
     assert not failures, "\n".join(failures)

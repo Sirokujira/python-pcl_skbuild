@@ -23,7 +23,13 @@ src/pcl/*.pyx               hand-written wrappers
   every job through the cppast backend must declare the same API surface
   per extern block, skip nothing, and compile under cython with its
   siblings. It auto-skips where the `cppast_autopxd` binary is absent and
-  gates where it is present — the same shape as the real-PCL tests.
+  gates where it is present — the same shape as the real-PCL tests. CI's
+  `pxd-parity` job installs the binary and checks it is found first:
+  while every runner skipped, `const bool PCAP_REPLAY = true;` broke the
+  C++ output unnoticed.
+- What a platform needs to parse at all (macOS's SDK path, the define
+  that gets an older libclang past Visual Studio 18's STL) lives in
+  cppast2autopxd, not in `pcl_headers.toml`.
 
 ## Generated files are read-only
 
