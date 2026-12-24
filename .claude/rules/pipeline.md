@@ -300,11 +300,19 @@ FPFH's 33 dimensions need 2^33 counters at two bins an axis (a
 indexes it with no bounds check, so a value outside the input range
 writes past the end. `compare_pyramid_feature_histograms` takes 1..16
 dimensions, caps the level-0 total and refuses out-of-range values.
-`CorrespondenceRejectorFeatures` does not compile in 1.14 (it calls a
-`getClassName()` its container lacks), the 2-D SAC registration pair
-needs a point type with x, y, z AND u, v that PCL does not define, and
-`SACMODEL_TORUS` / `PARALLEL_LINES` are enum values with no class: all
-four are listed in the README and refused where a constant reaches us.
+The 2-D SAC registration pair needs a point type with x, y, z AND u, v
+that PCL does not define, and `SACMODEL_TORUS` / `PARALLEL_LINES` are
+enum values with no class: all are listed in the README and refused
+where a constant reaches us. `CorrespondenceRejectorFeatures` is not
+used at all: besides not compiling in 1.11-1.14 (it calls a
+`getClassName()` its container lacks; 1.15 fixed that), it compares
+descriptor i of the source with descriptor i of the target for the i-th
+correspondence whatever points that one joins (four true matches in
+reversed order: 0 kept), stops at the first descriptor that fails but
+has already kept the pair for each one before it, and so writes up to
+keys x n results into n slots (plain C++, two passing descriptors: ASan
+heap overflow; same code in 1.11 and master).
+`pcl.reject_by_features` is a loop in `_registration.pyx`.
 Two merely surprising ones are documented in the docstrings instead:
 `CorrespondenceEstimationOrganizedProjection` truncates the projected
 pixel coordinate, and `NormalDistributionsTransform2D` stays at the

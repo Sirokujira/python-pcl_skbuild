@@ -8,10 +8,9 @@
 // none of their template parameters, Eigen arguments, boost graphs or
 // shared_ptr-to-const inputs has to reach a pxd.
 //
-// Not here, and listed in the README: CorrespondenceRejectorFeatures
-// (its FeatureContainer calls a getClassName() it does not have, so it
-// does not compile for any feature type in 1.14) and
-// CorrespondenceRejectorSampleConsensus2D / SACMODEL_REGISTRATION_2D
+// Not here: CorrespondenceRejectorFeatures, whose job
+// pcl.reject_by_features does without it (see the rules for what it gets
+// wrong), and, listed in the README, CorrespondenceRejectorSampleConsensus2D / SACMODEL_REGISTRATION_2D
 // (they read .u and .v from points that also need x, y, z, a point type
 // PCL does not define).
 #pragma once

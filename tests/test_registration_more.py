@@ -299,6 +299,47 @@ def test_reject_by_distance(jittered_pair):
         pcl.reject_by_distance(pairs, distances, 0.0)
 
 
+def test_reject_by_features_reads_the_points_a_pair_joins():
+    # Target order reversed: PCL's own class compares row i with row i
+    # and would drop all of these true matches.
+    source = np.eye(5, 33, dtype=np.float32)
+    target = source[::-1]
+    pairs = np.array([[i, 4 - i] for i in range(5)] + [[0, 0], [1, 1]])
+    distances = np.arange(7, dtype=np.float32)
+    kept, kept_d = pcl.reject_by_features(pairs, distances, source, target,
+                                          0.5)
+    assert kept.tolist() == pairs[:5].tolist()
+    assert kept_d.tolist() == [0, 1, 2, 3, 4]
+    # Unit vectors on different axes are sqrt(2) apart, not 2.
+    assert len(pcl.reject_by_features(pairs, distances, source, target,
+                                      1.5)[0]) == 7
+    assert len(pcl.reject_by_features(pairs, distances, source, target,
+                                      1.4)[0]) == 5
+
+
+def test_reject_by_features_drops_undefined_rows_and_checks_input():
+    features = np.zeros((3, 4), dtype=np.float32)
+    broken = features.copy()
+    broken[1, 2] = np.nan
+    broken[2, 0] = np.inf
+    pairs = np.array([[0, 0], [1, 1], [2, 2]])
+    d = np.zeros(3, dtype=np.float32)
+    kept, _ = pcl.reject_by_features(pairs, d, features, broken, 1.0)
+    assert kept.tolist() == [[0, 0]]
+    kept, kept_d = pcl.reject_by_features(np.empty((0, 2), int), [],
+                                          features, features, 1.0)
+    assert kept.shape == (0, 2) and kept_d.shape == (0,)
+    for args in ((pairs, d, features, features, 0.0),
+                 (pairs, d, features, features, float("nan")),
+                 (pairs, d, features, features[:2], 1.0),
+                 (-pairs, d, features, features, 1.0),
+                 (pairs, d, features, features[:, :3], 1.0),
+                 (pairs, d[:2], features, features, 1.0),
+                 (pairs, d, features[0], features, 1.0)):
+        with pytest.raises(ValueError):
+            pcl.reject_by_features(*args)
+
+
 def test_reject_median_distance(jittered_pair):
     source, target, _ = jittered_pair
     pairs, distances = pcl.estimate_correspondences(source, target)

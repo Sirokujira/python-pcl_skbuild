@@ -944,6 +944,63 @@ def reject_by_distance(pairs, distances, float max_distance):
     return _pairs_out(p_out, d_out)
 
 
+def reject_by_features(pairs, distances, source_features, target_features,
+                       double max_distance):
+    """Drop correspondences whose two points do not LOOK alike: keep a
+    pair when the descriptors of its source and target point are closer
+    than `max_distance` (Euclidean, NOT squared).
+
+    `source_features` and `target_features` hold one row per point of the
+    source and target cloud, e.g. the ``(n, 33)`` arrays FPFHEstimation
+    returns or any other per-point values of one width. A row with a NaN
+    or infinity matches nothing. To combine several descriptors, call
+    this once for each.
+
+    The job of pcl::registration::CorrespondenceRejectorFeatures, which
+    is not used: it looks descriptors up by the correspondence's position
+    in the list rather than by its points, and writes past its output
+    when given two descriptors.
+    """
+    import numpy as np
+    if not max_distance > 0:
+        raise ValueError("max_distance must be positive")
+    p = np.ascontiguousarray(pairs, dtype=np.int32)
+    if p.ndim != 2 or p.shape[1] != 2:
+        raise ValueError("pairs must be an (n, 2) integer array")
+    d = np.ascontiguousarray(distances, dtype=np.float32)
+    if d.ndim != 1 or d.shape[0] != p.shape[0]:
+        raise ValueError("distances must be an (n,) array matching pairs")
+    source = np.ascontiguousarray(source_features, dtype=np.float32)
+    target = np.ascontiguousarray(target_features, dtype=np.float32)
+    if source.ndim != 2 or target.ndim != 2:
+        raise ValueError("features must be 2-D (n, dim) arrays")
+    if source.shape[1] != target.shape[1] or source.shape[1] == 0:
+        raise ValueError("source and target features differ in width or "
+                         "are empty: %d vs %d"
+                         % (source.shape[1], target.shape[1]))
+    if len(p) and (p.min() < 0 or p[:, 0].max() >= len(source)
+                   or p[:, 1].max() >= len(target)):
+        raise ValueError("pairs name a point that has no feature row")
+    keep = np.zeros(len(p), dtype=np.uint8)
+    cdef const int[:, ::1] pv = p
+    cdef const float[:, ::1] sv = source
+    cdef const float[:, ::1] tv = target
+    cdef unsigned char[::1] kv = keep
+    cdef Py_ssize_t i, k
+    cdef double total, diff
+    cdef double limit = max_distance * max_distance
+    with nogil:
+        for i in range(pv.shape[0]):
+            total = 0.0
+            for k in range(sv.shape[1]):
+                diff = <double> sv[pv[i, 0], k] - tv[pv[i, 1], k]
+                total = total + diff * diff
+            # False for NaN, so an undefined descriptor is dropped.
+            kv[i] = total < limit
+    mask = keep.astype(bool)
+    return p[mask], d[mask]
+
+
 def reject_median_distance(pairs, distances, double factor=1.0):
     """Drop correspondences farther than `factor` times the median
     distance (pcl::registration::CorrespondenceRejectorMedianDistance)."""
