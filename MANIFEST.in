@@ -1,7 +1,7 @@
-include README.md
+include README.md README.ja.md
 include LICENSE
 include CMakeLists.txt
 include pyproject.toml
 recursive-include pxdgen *.py *.toml *.h
-recursive-include src *.pxd *.pyx *.py CMakeLists.txt
+recursive-include src *.pxd *.pyx *.py *.h CMakeLists.txt
 recursive-include tests *.py
