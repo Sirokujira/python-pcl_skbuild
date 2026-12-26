@@ -110,8 +110,13 @@ jobs:
       - name: Install PCL — macOS
         if: runner.os == 'macOS'
         run: brew install pcl
-      - name: Build package
-        run: pip install -v .
+      # From the sdist, not the checkout: src/pcl/compat's headers were
+      # missing from it and every build here still passed.
+      - name: Build package from the sdist
+        run: |
+          pip install build
+          python -m build --sdist
+          pip install -v dist/*.tar.gz
       # The whole runtime suite. The test files skip themselves when pcl
       # does not import, and _vtk_mesh / _outofcore are optional (built
       # only where PCL has VTK -- every runner's does), so import them all
