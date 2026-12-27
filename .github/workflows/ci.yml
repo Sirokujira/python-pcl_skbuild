@@ -87,18 +87,27 @@ jobs:
 
   # Full build against real PCL headers/libraries.
   build:
-    name: build / ${{ matrix.os }}
+    name: build / ${{ matrix.os }} / ${{ matrix.python-version }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        python-version: ["3.11"]
+        include:
+          # The oldest and newest supported Python. 3.9 gets the last
+          # scikit-build before 1.0, which built wheels without any pxd.
+          # Ubuntu 24.04 also covers PCL 1.14; ubuntu-latest has 1.15.
+          - os: ubuntu-24.04
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.14"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install PCL — Linux
         if: runner.os == 'Linux'

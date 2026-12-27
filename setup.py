@@ -21,6 +21,19 @@ elif platform.system() == 'Darwin':
 else:
     CMAKE_ARGS = ['-DCMAKE_C_COMPILER=gcc', '-DCMAKE_CXX_COMPILER=g++']
 
+packages = find_packages(
+    'src',
+    exclude=["*.tests", "*.tests.*", "tests.*", "tests"],
+)
+
+# pxd declarations ship with the wheel so downstream Cython code can
+# cimport them, and so do the C++ shims that those under pxd/compat name
+# (pcl.get_include() finds them). One entry per package rather than one
+# for '': scikit-build before 1.0, the newest that Python 3.9 can
+# install, ignores '' and built wheels without a single pxd.
+package_data = {package: ['*.pxd'] for package in packages}
+package_data['pcl'].append('compat/*.h')
+
 setup(
     name='python-pcl-skbuild',
     description='PCL (Point Cloud Library) Python bindings, '
@@ -35,17 +48,9 @@ setup(
     maintainer_email='t753github@gmail.com',
     license='MIT',
     cmake_args=CMAKE_ARGS,
-    packages=find_packages(
-        'src',
-        exclude=["*.tests", "*.tests.*", "tests.*", "tests"],
-    ),
+    packages=packages,
     package_dir={'': 'src'},
-    # pxd declarations ship with the wheel so downstream Cython code can
-    # cimport them. Keyed on '' rather than per-package: src/pcl/pxd/ has a
-    # subpackage per PCL module and naming them individually is a list that
-    # silently goes stale. The generated pxd under pxd/compat name the
-    # C++ shims, so those headers ship too (pcl.get_include() finds them).
-    package_data={'': ['*.pxd'], 'pcl': ['compat/*.h']},
+    package_data=package_data,
     zip_safe=False,
     install_requires=install_requires,
     python_requires='>=3.9',
@@ -57,6 +62,8 @@ setup(
         'Programming Language :: Python :: 3.10',
         'Programming Language :: Python :: 3.11',
         'Programming Language :: Python :: 3.12',
+        'Programming Language :: Python :: 3.13',
+        'Programming Language :: Python :: 3.14',
         'Programming Language :: C++',
         'Topic :: Scientific/Engineering',
     ],
