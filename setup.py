@@ -43,8 +43,9 @@ setup(
     # pxd declarations ship with the wheel so downstream Cython code can
     # cimport them. Keyed on '' rather than per-package: src/pcl/pxd/ has a
     # subpackage per PCL module and naming them individually is a list that
-    # silently goes stale.
-    package_data={'': ['*.pxd']},
+    # silently goes stale. The generated pxd under pxd/compat name the
+    # C++ shims, so those headers ship too (pcl.get_include() finds them).
+    package_data={'': ['*.pxd'], 'pcl': ['compat/*.h']},
     zip_safe=False,
     install_requires=install_requires,
     python_requires='>=3.9',
