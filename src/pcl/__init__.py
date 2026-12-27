@@ -544,6 +544,7 @@ __all__ = [
     "IMAGE_SCALING_FULL_RANGE",
     "IMAGE_SCALING_NO",
     "PointCloud", "PointCloudXYZ", "load", "save",
+    "get_include",
     "PCL_VERSION", "L_ALWAYS", "L_ERROR", "L_WARN", "L_INFO", "L_DEBUG",
     "L_VERBOSE",
     "get_verbosity_level", "set_verbosity_level",
@@ -893,6 +894,17 @@ def _infer_format(path, format):
     if name.lower().endswith(".gz"):
         name = name[: -len(".gz")]
     return os.path.splitext(name)[1][1:].lower()
+
+
+def get_include():
+    """Directory to add to the C++ include path when compiling Cython code
+    that cimports this package's pxd files.
+
+    It holds only this package's own C++ headers (``pcl/compat/*.h``);
+    PCL's and Eigen's include directories are needed as well. See "Using
+    the pxd files from your own Cython code" in the README.
+    """
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def transform_cloud(cloud, matrix):

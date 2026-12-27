@@ -402,6 +402,29 @@ PCL 1.14 がインストールするヘッダーで宣言されたクラスと�
 - **実機センサーのドライバー** — 上に挙げた実機用グラバーの背後にある、
   OpenNI / OpenNI2 のデバイス、ドライバー、フレームリスナーのクラス。
 
+## 自分の Cython コードから pxd ファイルを使う
+
+wheel にはすべての `.pxd` が入っているので、自分の拡張モジュールで
+`pcl.PointCloud` を受け取り、中の C++ の点群を直接扱えます。
+
+```cython
+# distutils: language = c++
+from pcl._pointcloud cimport PointCloud
+
+def total_x(PointCloud cloud):
+    cdef Py_ssize_t i
+    cdef double total = 0
+    for i in range(<Py_ssize_t> cloud.ptr().size()):
+        total += cloud.ptr().at(i).x
+    return total
+```
+
+コンパイルには C++17 と、PCL と Eigen のインクルードディレクトリ、
+`pcl.get_include()` を指定します。`pcl.get_include()` の場所には、
+`pcl.pxd.compat` 以下の宣言が参照する C++ ヘッダーがあります。呼び出す PCL の
+ライブラリもリンクしてください。PCL は、このパッケージのビルドに使ったものと
+同じものを使います。
+
 ## 性能
 
 同じ処理をするネイティブの C++ プログラムとの比較です(PCL 1.14、100 万点。

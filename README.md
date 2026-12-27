@@ -411,6 +411,28 @@ one of these:
 - **Live-sensor drivers** — the OpenNI / OpenNI2 device, driver and
   frame-listener classes behind the live grabbers listed above.
 
+## Using the pxd files from your own Cython code
+
+The wheel ships every `.pxd`, so your own extension modules can take a
+`pcl.PointCloud` and work on the C++ cloud inside it:
+
+```cython
+# distutils: language = c++
+from pcl._pointcloud cimport PointCloud
+
+def total_x(PointCloud cloud):
+    cdef Py_ssize_t i
+    cdef double total = 0
+    for i in range(<Py_ssize_t> cloud.ptr().size()):
+        total += cloud.ptr().at(i).x
+    return total
+```
+
+Compile with C++17, PCL's and Eigen's include directories, and
+`pcl.get_include()`, which holds the C++ headers the declarations under
+`pcl.pxd.compat` refer to. Link the PCL libraries you call. Use the same
+PCL that this package was built against.
+
 ## Performance
 
 Measured against an identical native C++ program (PCL 1.14, 1M points —
