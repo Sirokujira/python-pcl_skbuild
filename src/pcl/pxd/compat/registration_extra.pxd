@@ -36,6 +36,23 @@ cdef extern from "pcl/compat/registration_extra.h" namespace "pclcompat" nogil:
 
     float pyramidSimilarity(int dims, const vector[float]& a, const vector[float]& b, const vector[float]& input_ranges, const vector[float]& target_ranges) except +
 
+    cdef cppclass CheckedNormalICP:
+        CheckedNormalICP() except +
+        void setInputSource(const shared_ptr[PointCloud[PointNormal]]& cloud) except +
+        void setInputTarget(const shared_ptr[PointCloud[PointNormal]]& cloud) except +
+        void setMaximumIterations(int nr_iterations) except +
+        void setMaxCorrespondenceDistance(double distance_threshold) except +
+        void setTransformationEpsilon(double epsilon) except +
+        void setEuclideanFitnessEpsilon(double epsilon) except +
+        void setUseReciprocalCorrespondences(bool use_reciprocal_correspondence) except +
+        void setUseSymmetricObjective(bool use_symmetric_objective) except +
+        bool getUseSymmetricObjective() except +
+        void setEnforceSameDirectionNormals(bool enforce_same_direction_normals) except +
+        bool getEnforceSameDirectionNormals() except +
+        void alignChecked(PointCloud[PointNormal]& output, float* out_matrix16) except +
+        bool hasConverged() except +
+        double getFitnessScore() except +
+
     cdef cppclass IncrementalICP:
         IncrementalICP(double max_correspondence_distance, int max_iterations, double transformation_epsilon) except +
         bool registerCloud(const shared_ptr[PointCloud[PointXYZ]]& cloud, const float* delta16) except +
@@ -58,6 +75,7 @@ cdef extern from "pcl/compat/registration_extra.h" namespace "pclcompat" nogil:
         void setConvergenceThreshold(float threshold) except +
         void compute() except +
         int size() except +
+        size_t cloudSize(int vertex) except +
         void pose(int vertex, float* out6) except +
         void transformation(int vertex, float* out16) except +
         void transformedCloud(int vertex, PointCloud[PointXYZ]& out) except +

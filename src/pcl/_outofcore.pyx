@@ -41,13 +41,21 @@ cdef class OutofcoreOctree:
     """
 
     cdef OutofcoreTree* me
+    cdef bint opened
 
     def __cinit__(self):
         self.me = new OutofcoreTree()
+        self.opened = False
 
     def __dealloc__(self):
         del self.me
         self.me = NULL
+
+    cdef OutofcoreTree* _ready(self) except NULL:
+        if not self.opened:
+            raise RuntimeError(
+                "no tree: use OutofcoreOctree.create() or .open()")
+        return self.me
 
     @staticmethod
     def create(path, minimum, maximum, unsigned int depth):
@@ -68,6 +76,7 @@ cdef class OutofcoreOctree:
         cdef double[::1] vhi = hi
         tree.me.create(os.fsencode(os.path.abspath(path)), &vlo[0], &vhi[0],
                        depth)
+        tree.opened = True
         return tree
 
     @staticmethod
@@ -78,52 +87,53 @@ cdef class OutofcoreOctree:
             raise IOError("no octree index at %s" % path)
         cdef OutofcoreOctree tree = OutofcoreOctree()
         tree.me.open(os.fsencode(os.path.abspath(path)))
+        tree.opened = True
         return tree
 
     def add(self, PointCloud cloud not None):
         """Store the points; returns how many were inside the box."""
         if cloud.size == 0:
             return 0
-        return self.me.add(cloud.thisptr_shared)
+        return self._ready().add(cloud.thisptr_shared)
 
     def build_LOD(self):
         """Fill each shallower level with a subsample of the one below
         (PCL's level of detail), so `query` at depth d returns a coarse
         version of the cloud."""
-        self.me.buildLOD()
+        self._ready().buildLOD()
 
     def query(self, minimum, maximum, depth=None):
         """The points inside the box, from `depth` (default the leaves)."""
         lo = _box(minimum, "minimum")
         hi = _box(maximum, "maximum")
-        cdef unsigned int d = self.me.depth() if depth is None else depth
-        if d > self.me.depth():
-            raise ValueError("depth must be <= %d" % self.me.depth())
+        cdef unsigned int d = self._ready().depth() if depth is None else depth
+        if d > self._ready().depth():
+            raise ValueError("depth must be <= %d" % self._ready().depth())
         cdef double[::1] vlo = lo
         cdef double[::1] vhi = hi
         cdef PointCloud out = PointCloud()
-        self.me.query(&vlo[0], &vhi[0], d, deref(out.ptr()))
+        self._ready().query(&vlo[0], &vhi[0], d, deref(out.ptr()))
         return out
 
     def get_OccupiedVoxelCenters(self, depth=None):
         import numpy as np
-        cdef unsigned int d = self.me.depth() if depth is None else depth
-        if d > self.me.depth():
-            raise ValueError("depth must be <= %d" % self.me.depth())
+        cdef unsigned int d = self._ready().depth() if depth is None else depth
+        if d > self._ready().depth():
+            raise ValueError("depth must be <= %d" % self._ready().depth())
         cdef vector[double] out
-        self.me.voxelCentres(d, out)
+        self._ready().voxelCentres(d, out)
         return np.asarray(out, dtype=np.float64).reshape(-1, 3)
 
     @property
     def depth(self):
-        return self.me.depth()
+        return self._ready().depth()
 
     def get_VoxelSideLength(self, depth=None):
-        cdef unsigned int d = self.me.depth() if depth is None else depth
-        return self.me.voxelSideLength(d)
+        cdef unsigned int d = self._ready().depth() if depth is None else depth
+        return self._ready().voxelSideLength(d)
 
     def get_NumPointsAtDepth(self, unsigned int depth):
-        return self.me.pointsAtDepth(depth)
+        return self._ready().pointsAtDepth(depth)
 
     def get_BoundingBox(self):
         import numpy as np
@@ -131,5 +141,5 @@ cdef class OutofcoreOctree:
         hi = np.empty(3)
         cdef double[::1] vlo = lo
         cdef double[::1] vhi = hi
-        self.me.boundingBox(&vlo[0], &vhi[0])
+        self._ready().boundingBox(&vlo[0], &vhi[0])
         return lo, hi

@@ -6,6 +6,7 @@
 // matrix pointer means identity.
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -98,6 +99,28 @@ float pyramidSimilarity(int dims, const std::vector<float>& a,
                         const std::vector<float>& input_ranges,
                         const std::vector<float>& target_ranges);
 
+// pcl::IterativeClosestPointWithNormals<PointNormal, PointNormal> that
+// throws on a singular system (see the shim). Inherited entry points
+// flattened.
+class CheckedNormalICP {
+public:
+    CheckedNormalICP();
+    void setInputSource(const std::shared_ptr<pcl::PointCloud<pcl::PointNormal>>& cloud);
+    void setInputTarget(const std::shared_ptr<pcl::PointCloud<pcl::PointNormal>>& cloud);
+    void setMaximumIterations(int nr_iterations);
+    void setMaxCorrespondenceDistance(double distance_threshold);
+    void setTransformationEpsilon(double epsilon);
+    void setEuclideanFitnessEpsilon(double epsilon);
+    void setUseReciprocalCorrespondences(bool use_reciprocal_correspondence);
+    void setUseSymmetricObjective(bool use_symmetric_objective);
+    bool getUseSymmetricObjective() const;
+    void setEnforceSameDirectionNormals(bool enforce_same_direction_normals);
+    bool getEnforceSameDirectionNormals() const;
+    void alignChecked(pcl::PointCloud<pcl::PointNormal>& output, float* out_matrix16);
+    bool hasConverged();
+    double getFitnessScore();
+};
+
 class IncrementalICP {
 public:
     IncrementalICP(double max_correspondence_distance, int max_iterations,
@@ -130,6 +153,7 @@ public:
     void setConvergenceThreshold(float threshold);
     void compute();
     int size() const;
+    std::size_t cloudSize(int vertex) const;
     void pose(int vertex, float* out6) const;
     void transformation(int vertex, float* out16) const;
     void transformedCloud(int vertex, pcl::PointCloud<pcl::PointXYZ>& out) const;

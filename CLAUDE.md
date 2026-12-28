@@ -129,6 +129,10 @@ debayering). Names follow
 [sirokujira/python-pcl](https://github.com/sirokujira/python-pcl), including
 the `cloud.make_*()` factory methods.
 
+NaN, empty and missing input raises instead of crashing: a new wrapper
+calls `requireInput` / `requirePoints` (`compat/input_checks.h`, see the
+rules) before entering PCL.
+
 Sensors deliver frames through `register_callback(handler)`; PCL calls
 back on its own thread. The bridge is `src/pcl/compat/grabber_callback.h`
 plus the trampoline in `_grabber.pyx` — read the callback/GIL section of

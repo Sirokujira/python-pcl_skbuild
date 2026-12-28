@@ -211,6 +211,24 @@ converged, transform, estimate, fitness = align.align(
 converged, refined, _, _ = icp.icp(source.transform(transform), target)
 ```
 
+### NaN points, empty clouds, missing inputs
+
+PCL trusts its input: a NaN point reaching a kd-tree search, an empty
+cloud or an input that was never set ends the whole process (an
+assertion or a segfault) in many of its classes. The wrappers check
+first and raise instead:
+
+- `RuntimeError` -- something was not set (`set_InputCloud`, normals,
+  coefficients), or the computation has no solution (point-to-plane ICP
+  between two scans of a single plane).
+- `ValueError` -- NaN or infinite points where the algorithm cannot take
+  them, or too few finite ones. `clean, kept = cloud.remove_nan()` drops
+  them; every point type except `PointCloud_Normal` has it.
+
+Algorithms that do skip NaN points (voxel grids, normals, the target of
+an ICP, a kd-tree's own cloud) still accept them. `cloud.is_dense` now
+says whether the points are all finite however the cloud was filled.
+
 ### Wrapped so far
 
 | area | classes |

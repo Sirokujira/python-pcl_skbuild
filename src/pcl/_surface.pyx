@@ -33,6 +33,7 @@ from pcl.pxd.compat.mesh_args cimport (
     loadMesh,
     saveMesh)
 
+from pcl.pxd.compat.input_checks cimport requireInput, requirePoints
 from pcl._pointcloud cimport PointCloud, wrap_cloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointNormal, wrap_pointnormal_cloud)
@@ -156,6 +157,7 @@ cdef class MovingLeastSquares:
 
     cdef _run(self, cPointCloud[PointNormal]* out):
         cdef cMovingLeastSquares[PointXYZ, PointNormal]* mls = self.me
+        requireInput(deref(self.me), b"MovingLeastSquares", 0, True)
         with nogil:
             mls.process(deref(out))
 
@@ -238,6 +240,7 @@ cdef class ConcaveHull:
         cdef PointCloud result = PointCloud()
         cdef cPointCloud[PointXYZ]* out = result.ptr()
         cdef cConcaveHull[PointXYZ]* hull = self.me
+        requireInput(deref(self.me), b"ConcaveHull", 0, True)
         with nogil:
             hull.reconstruct(deref(out))
         return result
@@ -249,6 +252,7 @@ cdef class ConcaveHull:
         cdef cPointCloud[PointXYZ]* out = result.ptr()
         cdef cConcaveHull[PointXYZ]* hull = self.me
         cdef vector[Vertices] polygons
+        requireInput(deref(self.me), b"ConcaveHull", 0, True)
         with nogil:
             hull.reconstruct(deref(out), polygons)
         return result, _polygon_list(polygons)
@@ -291,6 +295,7 @@ cdef class ConvexHull:
         cdef PointCloud result = PointCloud()
         cdef cPointCloud[PointXYZ]* out = result.ptr()
         cdef cConvexHull[PointXYZ]* hull = self.me
+        requireInput(deref(self.me), b"ConvexHull", 0, False)
         with nogil:
             hull.reconstruct(deref(out))
         return result
@@ -302,6 +307,7 @@ cdef class ConvexHull:
         cdef cPointCloud[PointXYZ]* out = result.ptr()
         cdef cConvexHull[PointXYZ]* hull = self.me
         cdef vector[Vertices] polygons
+        requireInput(deref(self.me), b"ConvexHull", 0, False)
         with nogil:
             hull.reconstruct(deref(out), polygons)
         return result, _polygon_list(polygons)
@@ -411,6 +417,7 @@ cdef class GreedyProjectionTriangulation:
                 "reconstruct()")
         cdef vector[Vertices] polygons
         cdef cGreedyProjectionTriangulation[PointNormal]* mesher = self.me
+        requireInput(deref(mesher), b"GreedyProjectionTriangulation", 1, True)
         with nogil:
             mesher.reconstruct(polygons)
         return _polygon_list(polygons)
@@ -520,6 +527,7 @@ cdef class MarchingCubesHoppe:
         cdef cPointCloud[PointNormal]* out = holder.get()
         cdef vector[Vertices] polygons
         cdef cMarchingCubesHoppe[PointNormal]* mesher = self.me
+        requireInput(deref(self.me), b"MarchingCubesHoppe", 1, False)
         with nogil:
             mesher.reconstruct(deref(out), polygons)
         return wrap_pointnormal_cloud(holder), _polygon_list(polygons)
@@ -1235,6 +1243,7 @@ cdef class SurfelSmoothing:
         cdef shared_ptr[cPointCloud[Normal]] in_normals = normals.thisptr_shared
         self.me.setInputCloud(cloud.thisptr_shared)
         self.me.setInputNormals(in_normals)
+        requirePoints(deref(cloud.ptr()), b"SurfelSmoothing", 1, True)
         with nogil:
             self.me.computeSmoothedCloud(out_points, out_normals)
         return wrap_cloud(out_points), wrap_normal_cloud(out_normals)

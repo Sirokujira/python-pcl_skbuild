@@ -25,6 +25,7 @@ from pcl.pxd.compat.recognition_extra cimport (
 from pcl.pxd.point_cloud cimport PointCloud as cPointCloud
 from pcl.pxd.point_types cimport Normal, PointXYZ
 
+from pcl.pxd.compat.input_checks cimport requirePoints
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport PointCloud_Normal, PointCloud_PointXYZRGBA
 
@@ -143,6 +144,7 @@ cdef class TrimmedICP:
     def init(self, PointCloud target not None):
         if target.size == 0:
             raise ValueError("target cloud is empty")
+        requirePoints(deref(target.ptr()), b"init", 1, False)
         self.target = target
 
     def set_NewToOldEnergyRatio(self, float ratio):
@@ -160,6 +162,7 @@ cdef class TrimmedICP:
         if not 1 <= num_source_points_to_use < source.size:
             raise ValueError("num_source_points_to_use must be in 1..%d"
                              % (source.size - 1))
+        requirePoints(deref(source.ptr()), b"align", 0, True)
         m = np.eye(4, dtype=np.float32) if guess is None else \
             np.asarray(guess, dtype=np.float32)
         if m.shape != (4, 4):

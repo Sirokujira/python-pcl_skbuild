@@ -72,6 +72,7 @@ from pcl.pxd.compat.feature_types cimport (
     multiscaleInterestRegions, pairFeatures, persistentFPFH)
 cimport pcl.pxd.compat.feature_types as ft
 
+from pcl.pxd.compat.input_checks cimport requireInput
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointXYZI, PointCloud_PointXYZRGBA,
@@ -241,6 +242,7 @@ cdef class SHOTEstimationOMP:
         _need(self.has_radius, "set_RadiusSearch(...) is required first: "
               "SHOT has no k-neighbour form")
         cdef cPointCloud[SHOT352] out
+        requireInput(deref(self.me), b"SHOTEstimationOMP", 0, True)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 352)
@@ -308,6 +310,7 @@ cdef class SHOTColorEstimation:
         _need(self.has_normals, "set_InputNormals(...) is required first")
         _need(self.has_radius, "set_RadiusSearch(...) is required first")
         cdef cPointCloud[SHOT1344] out
+        requireInput(deref(self.me), b"SHOTColorEstimation", 0, True)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), self.width)
@@ -373,6 +376,7 @@ cdef class SHOTColorEstimationOMP:
         _need(self.has_normals, "set_InputNormals(...) is required first")
         _need(self.has_radius, "set_RadiusSearch(...) is required first")
         cdef cPointCloud[SHOT1344] out
+        requireInput(deref(self.me), b"SHOTColorEstimationOMP", 0, True)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), self.width)
@@ -580,6 +584,7 @@ cdef class UniqueShapeContext:
                 "the search radius (%g) must exceed the minimal radius (%g)"
                 % (self.radius, self.me.getMinimalRadius()))
         cdef cPointCloud[UniqueShapeContext1960] out
+        requireInput(deref(self.me), b"UniqueShapeContext", 0, True)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 1960)
@@ -784,6 +789,7 @@ cdef class SHOTLocalReferenceFrameEstimation:
         _need(self.has_input, "set_InputCloud(...) is required first")
         _need(self.has_radius, "set_RadiusSearch(...) is required first")
         cdef cPointCloud[ReferenceFrame] out
+        requireInput(deref(self.me), b"SHOTLocalReferenceFrameEstimation", 0, True)
         with nogil:
             self.me.compute(out)
         return _frames(out)
@@ -826,6 +832,7 @@ cdef class SHOTLocalReferenceFrameEstimationOMP:
         _need(self.has_input, "set_InputCloud(...) is required first")
         _need(self.has_radius, "set_RadiusSearch(...) is required first")
         cdef cPointCloud[ReferenceFrame] out
+        requireInput(deref(self.me), b"SHOTLocalReferenceFrameEstimationOMP", 0, True)
         with nogil:
             self.me.compute(out)
         return _frames(out)
@@ -917,6 +924,7 @@ cdef class BOARDLocalReferenceFrameEstimation:
         _need(self.has_normals, "set_InputNormals(...) is required first")
         _need(self.has_radius, "set_RadiusSearch(...) is required first")
         cdef cPointCloud[ReferenceFrame] out
+        requireInput(deref(self.me), b"BOARDLocalReferenceFrameEstimation", 0, True)
         with nogil:
             self.me.compute(out)
         return _frames(out)
@@ -1142,6 +1150,7 @@ cdef class IntensitySpinEstimation:
         _need(self.has_input, "set_InputCloud(...) is required first")
         _need(self.has_radius, "set_RadiusSearch(...) is required first")
         cdef cPointCloud[Histogram20] out
+        requireInput(deref(self.me), b"IntensitySpinEstimation", 0, True)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 20)

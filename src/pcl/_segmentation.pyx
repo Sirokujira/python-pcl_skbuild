@@ -68,6 +68,7 @@ from pcl.pxd.compat.sac_models cimport SAC_MODEL_ELLIPSE3D
 from pcl.pxd.compat.segmentation_args cimport (
     INVALID_LABEL, multiPlaneSegmentAndRefine)
 
+from pcl.pxd.compat.input_checks cimport requireInput
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointXYZRGB, wrap_xyzrgb_cloud)
@@ -133,6 +134,7 @@ cdef class Segmentation:
         """
         cdef PointIndices inliers
         cdef ModelCoefficients coefficients
+        requireInput(deref(self.me), b"Segmentation", 0, False)
         with nogil:
             self.me.segment(inliers, coefficients)
         return [inliers.indices[i] for i in range(inliers.indices.size())], \
@@ -170,6 +172,7 @@ cdef class EuclideanClusterExtraction:
     def Extract(self):
         """Return the clusters as a list of index lists."""
         cdef vector[PointIndices] clusters
+        requireInput(deref(self.me), b"EuclideanClusterExtraction", 0, True)
         with nogil:
             self.me.extract(clusters)
         return [
@@ -285,6 +288,7 @@ cdef class SegmentationNormal:
         """Returns ``(inlier_indices, model_coefficients)``."""
         cdef PointIndices inliers
         cdef ModelCoefficients coefficients
+        requireInput(deref(self.me), b"SegmentationNormal", 0, False)
         with nogil:
             self.me.segment(inliers, coefficients)
         return [inliers.indices[i] for i in range(inliers.indices.size())], \
@@ -743,6 +747,7 @@ cdef class RegionGrowingRGB:
                 "the normal test is on but no normals were set: call "
                 "set_InputNormals() or set_NormalTestFlag(False)")
         cdef vector[PointIndices] clusters
+        requireInput(deref(self.me), b"RegionGrowingRGB", 0, True)
         with nogil:
             self.me.extract(clusters)
         return _clusters_to_lists(clusters)
@@ -761,6 +766,7 @@ cdef class RegionGrowingRGB:
                 "the normal test is on but no normals were set: call "
                 "set_InputNormals() or set_NormalTestFlag(False)")
         cdef PointIndices cluster
+        requireInput(deref(self.me), b"RegionGrowingRGB", 0, True)
         with nogil:
             self.me.getSegmentFromPoint(index, cluster)
         cdef list result = []
@@ -969,6 +975,7 @@ cdef class ApproximateProgressiveMorphologicalFilter:
     def extract(self):
         """Return the indices of the ground points."""
         cdef vector[int] ground
+        requireInput(deref(self.me), b"ApproximateProgressiveMorphologicalFilter", 1, True)
         with nogil:
             self.me.extract(ground)
         cdef list result = []
@@ -1031,6 +1038,7 @@ cdef class SeededHueSegmentation:
         if seed_indices.indices.empty():
             raise ValueError("at least one seed index is required")
         cdef PointIndices output
+        requireInput(deref(self.me), b"SeededHueSegmentation", 1, True)
         with nogil:
             self.me.segment(seed_indices, output)
         return _indices_to_list(output)
@@ -1286,6 +1294,7 @@ cdef class SupervoxelClustering:
         cdef vector[float] centroids
         cdef vector[float] normals
         cdef vector[unsigned int] adjacency
+        requireInput(deref(self.me), b"SupervoxelClustering", 1, False)
         with nogil:
             supervoxelExtract[PointXYZRGBA](deref(self.me), deref(self.result))
             supervoxelSummary[PointXYZRGBA](deref(self.result), labels, centroids,
@@ -1496,6 +1505,7 @@ cdef class SupervoxelClusteringXYZ:
         cdef vector[float] centroids
         cdef vector[float] normals
         cdef vector[unsigned int] adjacency
+        requireInput(deref(self.me), b"SupervoxelClusteringXYZ", 1, False)
         with nogil:
             supervoxelExtract[PointXYZ](deref(self.me), deref(self.result))
             supervoxelSummary[PointXYZ](deref(self.result), labels, centroids,

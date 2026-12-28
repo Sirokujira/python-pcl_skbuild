@@ -212,6 +212,22 @@ converged, transform, estimate, fitness = align.align(
 converged, refined, _, _ = icp.icp(source.transform(transform), target)
 ```
 
+### NaN の点・空の点群・未設定の入力
+
+PCL は入力を検査しません。NaN の点が kd-tree の検索に渡る、点群が空、入力が未設定
+といった場合に、多くのクラスでプロセスごと終了します(アサーション失敗または
+セグメンテーション違反)。ラッパーは先に検査し、例外を送出します。
+
+- `RuntimeError`: 入力・法線・係数などが未設定、または解が存在しない(1 枚の平面
+  どうしの point-to-plane ICP など)
+- `ValueError`: NaN / 無限大の点を扱えないアルゴリズムにそれらを渡した、または有限な
+  点が足りない。`clean, kept = cloud.remove_nan()` で取り除けます
+  (`PointCloud_Normal` 以外のすべての点の型にあります)
+
+NaN の点を読み飛ばせるアルゴリズム(ボクセルグリッド、法線推定、ICP のターゲット、
+kd-tree 自身の点群)には、これまでどおり渡せます。`cloud.is_dense` は、点群の作り方に
+かかわらず「すべての点が有限か」を表すようになりました。
+
 ### ラップ済みのもの
 
 | 分野 | クラス |

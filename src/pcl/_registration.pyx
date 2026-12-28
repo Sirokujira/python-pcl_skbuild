@@ -38,8 +38,6 @@ from pcl.pxd.compat.eigen_results cimport finalTransformation
 from pcl.pxd.compat.global_alignment_args cimport (
     globalAlignment, initialAlignment)
 from pcl.pxd.point_types cimport PointNormal, Normal
-from pcl.pxd.registration.icp cimport (
-    IterativeClosestPointWithNormals as cICPWithNormals)
 from pcl.pxd.registration.ia_fpcs cimport (
     FPCSInitialAlignment as cFPCSInitialAlignment)
 from pcl.pxd.registration.ia_kfpcs cimport (
@@ -52,10 +50,11 @@ from pcl.pxd.compat.registration_args cimport (
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointNormal, wrap_pointnormal_cloud)
 
+from pcl.pxd.compat.input_checks cimport requirePoints
 from pcl._pointcloud cimport PointCloud
 from pcl.pxd.point_types cimport PointXYZRGBA
 from pcl.pxd.compat.registration_extra cimport (
-    ELCHLoop, IncrementalICP, LUMGraph, MetaICP,
+    CheckedNormalICP, ELCHLoop, IncrementalICP, LUMGraph, MetaICP,
     correspondencesBackProjection, correspondencesNormalShooting,
     correspondencesOrganizedProjection, estimateTransformationExtra,
     estimateTransformationNormals, gicp6dAlign, jointICPAlign, ndt2dAlign,
@@ -73,6 +72,28 @@ cdef object _as_matrix(float* buf):
     for i in range(16):
         flat[i] = buf[i]
     return transf
+
+
+cdef int _check_pair(PointCloud source, PointCloud target, str who,
+                     size_t minimum=1, bint target_finite=False) except -1:
+    """What registration needs of its clouds and PCL does not check.
+    Every source point is looked up in the target's kd-tree, which
+    asserts on NaN; the target's own NaN points are left out of that tree
+    unless the algorithm (`target_finite`) looks them up as well."""
+    requirePoints(deref(source.ptr()), (who + " source").encode(), minimum,
+                  True)
+    requirePoints(deref(target.ptr()), (who + " target").encode(), minimum,
+                  target_finite)
+    return 0
+
+
+cdef int _check_lookup(PointCloud source, PointCloud target) except -1:
+    """`_check_pair` for the correspondence functions, where an empty
+    cloud is allowed and has no correspondences."""
+    requirePoints(deref(source.ptr()), b"source", 0, True)
+    requirePoints(deref(target.ptr()), b"target", 1 if target.size else 0,
+                  False)
+    return 0
 
 
 cdef class IterativeClosestPoint:
@@ -115,6 +136,7 @@ cdef class IterativeClosestPoint:
         cdef PointCloud estimate = PointCloud()
         cdef cPointCloud[PointXYZ]* out = estimate.ptr()
 
+        _check_pair(source, target, "icp")
         self.me.setInputSource(source.thisptr_shared)
         self.me.setInputTarget(target.thisptr_shared)
         if max_iter is not None:
@@ -161,6 +183,7 @@ cdef class IterativeClosestPointNonLinear:
         cdef PointCloud estimate = PointCloud()
         cdef cPointCloud[PointXYZ]* out = estimate.ptr()
 
+        _check_pair(source, target, "icp_nl")
         self.me.setInputSource(source.thisptr_shared)
         self.me.setInputTarget(target.thisptr_shared)
         if max_iter is not None:
@@ -176,9 +199,11 @@ cdef class GeneralizedIterativeClosestPoint:
     """Plane-to-plane ICP (pcl::GeneralizedIterativeClosestPoint)."""
 
     cdef cGICP[PointXYZ, PointXYZ]* me
+    cdef int neighbours
 
     def __cinit__(self):
         self.me = new cGICP[PointXYZ, PointXYZ]()
+        self.neighbours = 20  # PCL's default
 
     def __dealloc__(self):
         del self.me
@@ -200,7 +225,10 @@ cdef class GeneralizedIterativeClosestPoint:
         self.me.setRotationEpsilon(epsilon)
 
     def set_CorrespondenceRandomness(self, int k):
+        if k < 1:
+            raise ValueError("k must be >= 1, got %d" % k)
         self.me.setCorrespondenceRandomness(k)
+        self.neighbours = k
 
     def set_MaximumOptimizerIterations(self, int count):
         self.me.setMaximumOptimizerIterations(count)
@@ -215,6 +243,9 @@ cdef class GeneralizedIterativeClosestPoint:
         cdef PointCloud estimate = PointCloud()
         cdef cPointCloud[PointXYZ]* out = estimate.ptr()
 
+        # Fewer points than neighbours to fit a plane to: PCL logs it and
+        # then reads the covariances it did not compute.
+        _check_pair(source, target, "gicp", self.neighbours, True)
         self.me.setInputSource(source.thisptr_shared)
         self.me.setInputTarget(target.thisptr_shared)
         if max_iter is not None:
@@ -290,6 +321,7 @@ cdef class NormalDistributionsTransform:
         cdef PointCloud estimate = PointCloud()
         cdef cPointCloud[PointXYZ]* out = estimate.ptr()
 
+        _check_pair(source, target, "ndt")
         self.me.setInputSource(source.thisptr_shared)
         self.me.setInputTarget(target.thisptr_shared)
         if max_iter is not None:
@@ -460,6 +492,12 @@ cdef class SampleConsensusPrerejective:
         for i in range(target_view.shape[0]):
             target_flat[i] = target_view[i]
 
+        # PCL picks among the `correspondence_randomness` best matches
+        # without checking that the target has that many points.
+        requirePoints(deref(source.ptr()), b"align source",
+                      self.number_of_samples, True)
+        requirePoints(deref(target.ptr()), b"align target",
+                      self.correspondence_randomness, False)
         cdef float buf[16]
         cdef vector[int] inliers
         cdef double fitness = 0.0
@@ -506,10 +544,10 @@ cdef class IterativeClosestPointWithNormals:
     with the target's.
     """
 
-    cdef cICPWithNormals[PointNormal, PointNormal]* me
+    cdef CheckedNormalICP* me
 
     def __cinit__(self):
-        self.me = new cICPWithNormals[PointNormal, PointNormal]()
+        self.me = new CheckedNormalICP()
 
     def __dealloc__(self):
         del self.me
@@ -552,9 +590,14 @@ cdef class IterativeClosestPointWithNormals:
         Returns ``(converged, transform, estimate, fitness)`` like
         `IterativeClosestPoint.icp`, with `estimate` a
         :class:`PointCloud_PointNormal`.
+
+        Raises RuntimeError when the surfaces can slide along each other
+        -- two scans of one plane -- and the system has no solution.
         """
         if source.size == 0 or target.size == 0:
             raise ValueError("both clouds must have points")
+        requirePoints(deref(source.ptr()), b"icp source", 1, True)
+        requirePoints(deref(target.ptr()), b"icp target", 1, False)
         cdef float buf[16]
         cdef shared_ptr[cPointCloud[PointNormal]] holder
         holder.reset(new cPointCloud[PointNormal]())
@@ -564,8 +607,7 @@ cdef class IterativeClosestPointWithNormals:
         if max_iter is not None:
             self.me.setMaximumIterations(max_iter)
         with nogil:
-            self.me.align(deref(out))
-            finalTransformation(deref(self.me), buf)
+            self.me.alignChecked(deref(out), buf)
         return (self.me.hasConverged(), _as_matrix(buf),
                 wrap_pointnormal_cloud(holder), self.me.getFitnessScore())
 
@@ -646,6 +688,7 @@ cdef class SampleConsensusInitialAlignment:
                                                   "source")
         cdef vector[float] tf = _flat_descriptors(target_features, target.size,
                                                   "target")
+        _check_pair(source, target, "align")
         cdef float buf[16]
         cdef double fitness = 0.0
         cdef PointCloud estimate = PointCloud()
@@ -749,6 +792,7 @@ cdef class FPCSInitialAlignment:
         """Returns ``(converged, transform, estimate, fitness)``."""
         if source.size < 4 or target.size < 4:
             raise ValueError("both clouds need at least four points")
+        _check_pair(source, target, "align", 4, True)
         cdef float buf[16]
         cdef PointCloud estimate = PointCloud()
         cdef cPointCloud[PointXYZ]* out = estimate.ptr()
@@ -766,13 +810,18 @@ cdef class KFPCSInitialAlignment:
     FPCS with translation bounds and a weighted candidate score, meant
     for keypoint clouds. Same settings as `FPCSInitialAlignment` plus
     `set_UpperTranslationThreshold` / `set_LowerTranslationThreshold`
-    and `set_Lambda`.
+    and `set_Lambda`. `set_Delta` -- how precisely the keypoints are
+    placed, in cloud units -- is required: PCL's default ignores the
+    cloud's scale, and on a dense cloud it matches so many point pairs
+    that memory runs out.
     """
 
     cdef cKFPCSInitialAlignment[PointXYZ, PointXYZ]* me
+    cdef bint has_delta
 
     def __cinit__(self):
         self.me = new cKFPCSInitialAlignment[PointXYZ, PointXYZ]()
+        self.has_delta = False
 
     def __dealloc__(self):
         del self.me
@@ -782,6 +831,7 @@ cdef class KFPCSInitialAlignment:
         if delta <= 0:
             raise ValueError("delta must be positive")
         self.me.setDelta(delta, normalize)
+        self.has_delta = True
 
     def get_Delta(self):
         return self.me.getDelta()
@@ -840,8 +890,11 @@ cdef class KFPCSInitialAlignment:
 
     def align(self, PointCloud source not None, PointCloud target not None):
         """Returns ``(converged, transform, estimate, fitness)``."""
+        if not self.has_delta:
+            raise RuntimeError("set_Delta(...) is required first")
         if source.size < 4 or target.size < 4:
             raise ValueError("both clouds need at least four points")
+        _check_pair(source, target, "align", 4, True)
         cdef float buf[16]
         cdef PointCloud estimate = PointCloud()
         cdef cPointCloud[PointXYZ]* out = estimate.ptr()
@@ -861,11 +914,18 @@ cdef class KFPCSInitialAlignment:
 # holding the SQUARED distance between them, as PCL stores it.
 
 cdef _pairs_in(pairs, distances, vector[int]& out_pairs,
-               vector[float]& out_distances):
+               vector[float]& out_distances, sizes=None):
+    """`sizes`: the (source, target) point counts, for the functions
+    that look the points up -- PCL does so unchecked."""
     import numpy as np
     p = np.ascontiguousarray(pairs, dtype=np.int32)
     if p.ndim != 2 or p.shape[1] != 2:
         raise ValueError("pairs must be an (n, 2) integer array")
+    if sizes is not None and p.shape[0]:
+        if p.min() < 0 or (p.max(axis=0) >= sizes).any():
+            raise IndexError(
+                "pairs name points outside the clouds (%d and %d points)"
+                % tuple(sizes))
     cdef int[:, ::1] pv = p
     cdef Py_ssize_t i
     out_pairs.clear()
@@ -915,6 +975,7 @@ def estimate_correspondences(PointCloud source not None,
         raise ValueError("max_distance must be positive")
     cdef vector[int] pairs
     cdef vector[float] distances
+    _check_lookup(source, target)
     with nogil:
         estimateCorrespondences(source.thisptr_shared, target.thisptr_shared,
                                 limit, reciprocal, pairs, distances)
@@ -1046,7 +1107,8 @@ def reject_sample_consensus(PointCloud source not None,
     cdef vector[int] p_in, p_out
     cdef vector[float] d_in, d_out
     cdef float buf[16]
-    _pairs_in(pairs, distances, p_in, d_in)
+    _pairs_in(pairs, distances, p_in, d_in,
+              (source.size, target.size))
     rejectSampleConsensus(source.thisptr_shared, target.thisptr_shared,
                           p_in, d_in, inlier_threshold, max_iterations,
                           refine, p_out, d_out, buf)
@@ -1068,7 +1130,8 @@ def reject_surface_normal(PointCloud source not None,
         raise ValueError("target_normals must match the target cloud")
     cdef vector[int] p_in, p_out
     cdef vector[float] d_in, d_out
-    _pairs_in(pairs, distances, p_in, d_in)
+    _pairs_in(pairs, distances, p_in, d_in,
+              (source.size, target.size))
     rejectSurfaceNormal(source.thisptr_shared, target.thisptr_shared,
                         source_normals.thisptr_shared,
                         target_normals.thisptr_shared, p_in, d_in, threshold,
@@ -1104,7 +1167,8 @@ def estimate_transformation(PointCloud source not None,
         if source.size < 3:
             raise ValueError("at least three points are needed")
     else:
-        _pairs_in(pairs, None, p_in, d_in)
+        _pairs_in(pairs, None, p_in, d_in,
+                  (source.size, target.size))
         if p_in.size() < 6:
             raise ValueError("at least three pairs are needed")
     cdef int m = methods[method]
@@ -1141,6 +1205,7 @@ def validate_transformation(PointCloud source not None,
         raise ValueError("max_range must be positive")
     if source.size == 0 or target.size == 0:
         raise ValueError("both clouds must have points")
+    _check_lookup(source, target)
     return validateTransformationEuclidean(
         source.thisptr_shared, target.thisptr_shared, buf, limit)
 
@@ -1174,7 +1239,8 @@ def estimate_transformation_point_to_plane(
             raise ValueError("without pairs the clouds must be the same size")
         n_pairs = source.size
     else:
-        _pairs_in(pairs, None, p_in, d_in)
+        _pairs_in(pairs, None, p_in, d_in,
+                  (source.size, target.size))
         n_pairs = p_in.size() // 2
     if n_pairs < 3:
         raise ValueError("at least three correspondences are needed")
@@ -1218,6 +1284,7 @@ def estimate_correspondences_normal_shooting(
     cdef double limit = _max_distance(max_distance)
     cdef vector[int] pairs
     cdef vector[float] distances
+    _check_lookup(source, target)
     with nogil:
         correspondencesNormalShooting(source.thisptr_shared,
                                       source_normals.thisptr_shared,
@@ -1243,6 +1310,7 @@ def estimate_correspondences_back_projection(
     cdef double limit = _max_distance(max_distance)
     cdef vector[int] pairs
     cdef vector[float] distances
+    _check_lookup(source, target)
     with nogil:
         correspondencesBackProjection(source.thisptr_shared,
                                       source_normals.thisptr_shared,
@@ -1289,13 +1357,18 @@ def reject_var_trimmed(PointCloud source not None, PointCloud target not None,
     Chetverikov's FRMSD): picks the overlap fraction between `min_ratio`
     and `max_ratio` that minimises the trimmed error, and keeps that
     fraction of the closest pairs. Returns ``(pairs, distances,
-    trimmed_distance, trim_factor)``."""
+    trimmed_distance, trim_factor)``; `trimmed_distance` is the largest
+    SQUARED distance kept.
+
+    PCL's own class keeps the first pairs of the list instead of the
+    closest ones; the shim computes the same criterion correctly."""
     if not 0.0 < min_ratio <= max_ratio <= 1.0:
         raise ValueError("need 0 < min_ratio <= max_ratio <= 1")
     cdef vector[int] p_in, p_out
     cdef vector[float] d_in, d_out
     cdef double trimmed = 0.0, factor = 0.0
-    _pairs_in(pairs, distances, p_in, d_in)
+    _pairs_in(pairs, distances, p_in, d_in,
+              (source.size, target.size))
     with nogil:
         rejectVarTrimmed(source.thisptr_shared, target.thisptr_shared, p_in,
                          d_in, min_ratio, max_ratio, p_out, d_out, &trimmed,
@@ -1319,7 +1392,8 @@ def reject_poly(PointCloud source not None, PointCloud target not None,
         raise ValueError("iterations must be >= 1")
     cdef vector[int] p_in, p_out
     cdef vector[float] d_in, d_out
-    _pairs_in(pairs, distances, p_in, d_in)
+    _pairs_in(pairs, distances, p_in, d_in,
+              (source.size, target.size))
     with nogil:
         rejectPoly(source.thisptr_shared, target.thisptr_shared, p_in, d_in,
                    cardinality, similarity_threshold, iterations, p_out, d_out)
@@ -1341,7 +1415,8 @@ def reject_organized_boundary(PointCloud source not None,
         raise ValueError("the target must be an organized cloud")
     cdef vector[int] p_in, p_out
     cdef vector[float] d_in, d_out
-    _pairs_in(pairs, distances, p_in, d_in)
+    _pairs_in(pairs, distances, p_in, d_in,
+              (source.size, target.size))
     with nogil:
         rejectOrganizedBoundary(source.thisptr_shared, target.thisptr_shared,
                                 p_in, d_in, boundary_nans, p_out, d_out)
@@ -1485,6 +1560,8 @@ cdef class GeneralizedIterativeClosestPoint6D(_AlignSettings):
         :class:`PointCloud_PointXYZRGBA`."""
         if source.size == 0 or target.size == 0:
             raise ValueError("both clouds must have points")
+        requirePoints(deref(source.ptr()), b"gicp source", 20, True)
+        requirePoints(deref(target.ptr()), b"gicp target", 20, True)
         cdef int iterations = self.max_iterations if max_iter is None else max_iter
         cdef shared_ptr[cPointCloud[PointXYZRGBA]] holder
         holder.reset(new cPointCloud[PointXYZRGBA]())
@@ -1553,6 +1630,12 @@ cdef class NormalDistributionsTransform2D(_AlignSettings):
         """Returns ``(converged, transform, estimate, fitness)``."""
         if source.size == 0 or target.size == 0:
             raise ValueError("both clouds must have points")
+        _check_pair(source, target, "ndt")
+        # One Gaussian with no extent has no inverse covariance, and the
+        # NaN pose that follows fails an assertion in the kd-tree.
+        import numpy as np
+        if not np.ptp(target.remove_nan()[0].to_array()[:, :2], axis=0).any():
+            raise ValueError("the target's points all share one x, y")
         cdef int iterations = self.max_iterations if max_iter is None else max_iter
         cdef PointCloud estimate = PointCloud()
         cdef cPointCloud[PointXYZ]* out = estimate.ptr()
@@ -1592,6 +1675,8 @@ cdef class JointIterativeClosestPoint(_AlignSettings):
             if not isinstance(cloud, PointCloud) or (<PointCloud> cloud).size == 0:
                 raise ValueError("targets must be non-empty PointClouds")
             tgt.push_back((<PointCloud> cloud).thisptr_shared)
+        for source, target in zip(sources, targets):
+            _check_pair(source, target, "icp")
         cdef int iterations = self.max_iterations if max_iter is None else max_iter
         cdef float buf[16]
         cdef double fitness = 0.0
@@ -1649,6 +1734,8 @@ cdef class PPFRegistration:
         transform places the model in the scene."""
         if model.size < 2 or scene.size < 2:
             raise ValueError("model and scene need at least two points")
+        requirePoints(deref(model.ptr()), b"model", 2, True)
+        requirePoints(deref(scene.ptr()), b"scene", 2, False)
         cdef shared_ptr[cPointCloud[PointNormal]] holder
         holder.reset(new cPointCloud[PointNormal]())
         cdef float buf[16]
@@ -1691,6 +1778,7 @@ cdef class IncrementalRegistration:
     def register_Cloud(self, PointCloud cloud not None, delta_estimate=None):
         """Align *cloud* to the previous frame (the first one only sets
         the origin). Returns whether ICP converged."""
+        requirePoints(deref(cloud.ptr()), b"register_Cloud", 1, True)
         cdef float buf[16]
         cdef float* guess = NULL
         if delta_estimate is not None:
@@ -1732,6 +1820,7 @@ cdef class MetaRegistration:
         self.me = NULL
 
     def register_Cloud(self, PointCloud cloud not None, delta_estimate=None):
+        requirePoints(deref(cloud.ptr()), b"register_Cloud", 1, True)
         cdef float buf[16]
         cdef float* guess = NULL
         if delta_estimate is not None:
@@ -1808,7 +1897,8 @@ cdef class LUM:
             raise ValueError("source and target must differ")
         cdef vector[int] p
         cdef vector[float] d
-        _pairs_in(pairs, None, p, d)
+        _pairs_in(pairs, None, p, d,
+                  (self.me.cloudSize(source), self.me.cloudSize(target)))
         if p.size() < 6:
             raise ValueError("at least three correspondences are needed")
         self.me.setCorrespondences(source, target, p)
@@ -1881,6 +1971,7 @@ cdef class ELCH:
 
     def add_PointCloud(self, PointCloud cloud not None):
         """Append a cloud to the chain (copied); returns its index."""
+        requirePoints(deref(cloud.ptr()), b"add_PointCloud", 0, True)
         return self.me.addCloud(cloud.thisptr_shared)
 
     cdef int _vertex(self, int vertex) except -1:

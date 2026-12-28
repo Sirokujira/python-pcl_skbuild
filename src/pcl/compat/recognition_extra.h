@@ -374,9 +374,21 @@ private:
 /// pcl::ism::ImplicitShapeModelEstimation on PointXYZ with FPFH words,
 /// plus its model (see the header comment for what it corrects).
 class ShapeModel {
-    using Estimation =
-        pcl::ism::ImplicitShapeModelEstimation<153, pcl::PointXYZ, pcl::Normal>;
     using Histogram = pcl::Histogram<153>;
+
+    struct Estimation
+        : pcl::ism::ImplicitShapeModelEstimation<153, pcl::PointXYZ, pcl::Normal> {
+        /// How many descriptors training would cluster. The k-means reads
+        /// a single one as 153 points of one dimension and indexes past
+        /// the matrix, and none at all the same way.
+        std::size_t countDescriptors() {
+            std::vector<Histogram> histograms;
+            std::vector<LocationInfo, Eigen::aligned_allocator<LocationInfo>>
+                locations;
+            this->extractDescriptors(histograms, locations);
+            return histograms.size();
+        }
+    };
 
 public:
     ShapeModel() : model_(new pcl::features::ISMModel) {}
@@ -414,6 +426,12 @@ public:
         ism_.setTrainingNormals(normals_);
         ism_.setTrainingClasses(classes_);
         ism_.setSigmaDists(sigmas.empty() ? defaultSigmas() : sigmas);
+        if (ism_.countDescriptors() < 2) {
+            throw std::runtime_error(
+                "the training clouds give fewer than two descriptors: use "
+                "denser clouds, a larger feature_radius or a smaller "
+                "sampling_size");
+        }
         model_.reset(new pcl::features::ISMModel);
         return ism_.trainISM(model_);
     }

@@ -78,6 +78,7 @@ from pcl.pxd.compat.eigen_results cimport (
 
 from libcpp.memory cimport shared_ptr
 
+from pcl.pxd.compat.input_checks cimport requireInput, requireNotCollinear
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport PointCloud_Normal, wrap_normal_cloud
 
@@ -443,6 +444,8 @@ cdef class ESFEstimation:
         """
         import numpy as np
         cdef cPointCloud[ESFSignature640] out
+        requireInput(deref(self.me), b"ESFEstimation", 3, False)
+        requireNotCollinear(deref(self.me), b"ESFEstimation")
         with nogil:
             self.me.compute(out)
         if out.size() == 0:
@@ -548,6 +551,7 @@ cdef class CVFHEstimation:
                 "a PointCloud_Normal (NormalEstimation.compute_cloud()). "
                 "PCL dereferences them unchecked.")
         cdef cPointCloud[VFHSignature308] out
+        requireInput(deref(self.me), b"CVFHEstimation", 2, False)
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -750,6 +754,7 @@ cdef class RSDEstimation:
                 "RSDEstimation needs normals: call set_InputNormals() with a "
                 "PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef cPointCloud[PrincipalRadiiRSD] out
+        requireInput(deref(self.me), b"RSDEstimation", 0, True)
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -967,6 +972,7 @@ cdef class GASDEstimation:
         """Return the descriptor as a length-512 float32 array."""
         import numpy as np
         cdef cPointCloud[GASDSignature512] out
+        requireInput(deref(self.me), b"GASDEstimation", 2, True)
         with nogil:
             self.me.compute(out)
         if out.size() == 0:
@@ -1025,6 +1031,7 @@ cdef class GASDColorEstimation:
         """Return the descriptor as a length-984 float32 array."""
         import numpy as np
         cdef cPointCloud[GASDSignature984] out
+        requireInput(deref(self.me), b"GASDColorEstimation", 2, True)
         with nogil:
             self.me.compute(out)
         if out.size() == 0:
@@ -1178,6 +1185,7 @@ cdef class OURCVFHEstimation:
                 "OURCVFHEstimation needs normals: call set_InputNormals() "
                 "with a PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef cPointCloud[VFHSignature308] out
+        requireInput(deref(self.me), b"OURCVFHEstimation", 2, False)
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -1374,6 +1382,7 @@ cdef class IntegralImageNormalEstimation:
         ``normal_x, normal_y, normal_z, curvature``."""
         import numpy as np
         cdef cPointCloud[Normal] out
+        requireInput(deref(self.me), b"IntegralImageNormalEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         self.computed = True
@@ -1396,6 +1405,7 @@ cdef class IntegralImageNormalEstimation:
         cdef shared_ptr[cPointCloud[Normal]] holder
         holder.reset(new cPointCloud[Normal]())
         cdef cPointCloud[Normal]* out = holder.get()
+        requireInput(deref(self.me), b"IntegralImageNormalEstimation", 0, False)
         with nogil:
             self.me.compute(deref(out))
         self.computed = True
@@ -1685,6 +1695,7 @@ cdef class SHOTEstimation:
                 "rejects a k-nearest setup")
 
         cdef cPointCloud[SHOT352] out
+        requireInput(deref(self.me), b"SHOTEstimation", 0, True)
         with nogil:
             self.me.compute(out)
 

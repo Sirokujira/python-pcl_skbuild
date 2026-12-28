@@ -17,6 +17,7 @@ import numbers
 
 from cython.operator cimport dereference as deref
 
+from libc.math cimport isfinite
 from libcpp cimport bool as cbool
 from libcpp.memory cimport shared_ptr
 from libcpp.string cimport string
@@ -28,6 +29,7 @@ from pcl.pxd.io.pcd_io cimport loadPCDFile, savePCDFile
 from pcl.pxd.io.ply_io cimport loadPLYFile, savePLYFile
 from pcl.pxd.io.obj_io cimport loadOBJFile
 from pcl.pxd.filters.filter cimport removeNaNFromPointCloud
+from pcl.pxd.compat.input_checks cimport updateDense
 from pcl.pxd.compat.transform_args cimport isRigidTransform, transformCloud
 from pcl.pxd.console.print cimport (
     VERBOSITY_LEVEL, getVerbosityLevel, setVerbosityLevel)
@@ -91,7 +93,12 @@ cdef class PointCloud:
 
     @property
     def is_dense(self):
-        """True when the cloud contains no invalid (NaN/Inf) points."""
+        """True when the cloud contains no invalid (NaN/Inf) points.
+
+        PCL trusts this flag and skips its own checks when it is set, so
+        filling a cloud (`from_array`, `from_list`, `append`, ...) keeps
+        it true to the points. Overwriting the last NaN point with
+        `set_point` does not set it again; `from_array` does."""
         return self.ptr().is_dense
 
     def __len__(self):
@@ -107,6 +114,7 @@ cdef class PointCloud:
         self.ptr().clear()
         self.ptr().width = 0
         self.ptr().height = 0
+        self.ptr().is_dense = True
 
     def resize(self, Py_ssize_t x):
         if x < 0:
@@ -122,6 +130,8 @@ cdef class PointCloud:
         pt.y = y
         pt.z = z
         self.ptr().push_back(pt)
+        if not (isfinite(x) and isfinite(y) and isfinite(z)):
+            self.ptr().is_dense = False
         self.ptr().width = <unsigned int> self.ptr().size()
         self.ptr().height = 1
 
@@ -142,6 +152,7 @@ cdef class PointCloud:
             p.x = arr[i, 0]
             p.y = arr[i, 1]
             p.z = arr[i, 2]
+        updateDense(deref(self.ptr()))
 
     def to_array(self):
         """Return this object as a 2D float32 numpy array of shape (n, 3)."""
@@ -190,6 +201,7 @@ cdef class PointCloud:
                 p.x = arr[row, col, 0]
                 p.y = arr[row, col, 1]
                 p.z = arr[row, col, 2]
+        updateDense(deref(self.ptr()))
 
     def to_organized_array(self):
         """Return a ``(height, width, 3)`` float32 array.
@@ -216,6 +228,7 @@ cdef class PointCloud:
             p.y = y
             p.z = z
             i += 1
+        updateDense(deref(self.ptr()))
 
     def transform(self, matrix):
         """Return this cloud moved by a 4x4 transform.
@@ -272,6 +285,8 @@ cdef class PointCloud:
         pt.x = x
         pt.y = y
         pt.z = z
+        if not (isfinite(x) and isfinite(y) and isfinite(z)):
+            self.ptr().is_dense = False
 
     def __getitem__(self, index):
         cdef Py_ssize_t i = self._normalize_index(index)
@@ -338,9 +353,9 @@ cdef class PointCloud:
         the original index of every point kept
         (pcl::removeNaNFromPointCloud).
 
-        PCL skips the check entirely for a cloud flagged `is_dense`, the
-        flag `from_array` sets, so the flag is cleared for the duration
-        of the call; the copy comes back flagged dense, as PCL leaves it.
+        PCL skips the check entirely for a cloud flagged `is_dense`, so
+        the flag is cleared for the duration of the call; the copy comes
+        back flagged dense, as PCL leaves it.
         """
         cdef PointCloud result = PointCloud()
         cdef vector[int] kept

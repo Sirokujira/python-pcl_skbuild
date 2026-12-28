@@ -528,6 +528,34 @@ hypothesis -- the algorithm, not a bug -- so its test retries in a new
 second and the docstring says both. To sweep a time-seeded PCL class,
 `LD_PRELOAD` a `time()` that returns the next second on every call.
 
+The input checks (`compat/input_checks.h`). A sweep calling every class
+and function with NaN, empty, one-point, identical and missing input, one
+forked child per call, ended the process in about 60 of them. Four causes: nothing
+in PCL computes `is_dense`, and every NaN test is skipped while it is
+set, so `updateDense` runs wherever a cloud is filled; Debian / Ubuntu
+build PCL with assertions on, and a kd-tree search asserts on a NaN query
+whatever the flag says; an input never set, or empty, is dereferenced;
+and `IterativeClosestPointWithNormals` inverts a 6 x 6 matrix that is
+singular for a single plane, so two scans of one floor gave a NaN pose
+and then that assertion (`CheckedNormalICP` raises instead). A new
+wrapper calls `requireInput(deref(self.me), b"Name", minimum, all_finite)`
+before `with nogil`. `all_finite` is for algorithms that search from
+every input point; find out by trying a cloud with one NaN point rather
+than by reading, and do not refuse NaN where PCL handles it. Setting
+`is_dense` honestly also CHANGES paths: ConcaveHull and FlannSearch
+crashed only once it was false. Hangs count too: ESF draws point triples
+until one is not collinear, for ever on a line, and KFPCS without
+`setDelta` uses all memory on a dense cloud.
+
+Two wrong answers turned up on the way.
+`CorrespondenceRejectorVarTrimmed` sorts its scores in place before
+comparing them with the pairs by position, so it keeps the FIRST pairs of
+the list (60 outliers at the front: all 60 kept; 1.11 through master),
+and its FRMSD adds one score where the paper sums them;
+`registration_extra.h` computes the criterion itself. And ISM's k-means
+reads a single descriptor as 153 one-dimensional points, past the end of
+the matrix; the shim counts descriptors first.
+
 Not every quirk is worth absorbing, though. PCL's octree treats the FIRST
 point of a cloud specially: `voxelSearch` can miss it, and
 `getPointIndicesFromNewVoxels` reports index 0 as new even for an

@@ -28,6 +28,8 @@ cdef extern from "pcl/compat/octree_args.h" namespace "pclcompat" nogil:
         bool isVoxelOccupiedAtPoint(double point_x_arg, double point_y_arg, double point_z_arg) except +
         bool centroidAtPoint(const PointXYZ& point, PointXYZ& centroid) except +
 
+    bool insideTree(const OctreePointCloudSearch[PointXYZ]& octree, const PointXYZ& point) except +
+
     void intersectedVoxelCenters(const OctreePointCloudSearch[PointXYZ]& octree, const float* origin3, const float* direction3, unsigned int max_count, vector[PointXYZ]& out) except +
 
     void intersectedVoxelIndices(OctreePointCloudSearch[PointXYZ]& octree, const float* origin3, const float* direction3, unsigned int max_count, vector[int]& out) except +
