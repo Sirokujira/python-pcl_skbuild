@@ -28,6 +28,7 @@ from pcl.pxd.search.flann_search cimport FlannSearch as cFlannSearch
 from pcl.pxd.compat.search_args cimport newFlannSearch, organizedCameraMatrix
 cimport pcl.pxd.compat.search_args as sa
 
+from pcl.pxd.compat.input_checks cimport isFinitePoint, requirePoints
 from pcl._pointcloud cimport PointCloud
 
 
@@ -44,9 +45,19 @@ FLANN_INDEX_KDTREE_MULTI = sa.FLANN_INDEX_KDTREE_MULTI
 FLANN_INDEX_KMEANS = sa.FLANN_INDEX_KMEANS
 
 
+cdef int _check_queries(Searcher* tree, PointCloud pc) except -1:
+    """PCL's searches assert on a NaN query, or answer with garbage where
+    assertions are off. OrganizedNeighbor is the exception: it finds
+    nothing for one, and the frames it is made for are full of them."""
+    if Searcher is not cOrganizedNeighbor[PointXYZ]:
+        requirePoints(deref(pc.ptr()), b"query cloud", 0, True)
+    return 0
+
+
 cdef object _k_search_cloud(Searcher* tree, PointCloud pc, int k):
     if k < 1:
         raise ValueError("k must be >= 1, got %d" % k)
+    _check_queries(tree, pc)
     import numpy as np
 
     cdef cPointCloud[PointXYZ]* query = pc.ptr()
@@ -98,6 +109,9 @@ cdef object _k_search_point(Searcher* tree, PointCloud pc, Py_ssize_t index,
 
     k_indices.resize(k)
     k_sqr_distances.resize(k)
+    if Searcher is not cOrganizedNeighbor[PointXYZ]:
+        if not isFinitePoint(deref(query)[<size_t> index]):
+            raise ValueError("point %d is NaN or infinite" % index)
     with nogil:
         found = tree.nearestKSearch(
             deref(query)[<size_t> index], k, k_indices, k_sqr_distances)
@@ -113,6 +127,7 @@ cdef object _radius_search_cloud(Searcher* tree, PointCloud pc, double radius,
         raise ValueError(
             "max_nn must be > 0: the result is a fixed-width array, so "
             "the per-point neighbour count has to be bounded")
+    _check_queries(tree, pc)
     import numpy as np
 
     cdef cPointCloud[PointXYZ]* query = pc.ptr()
@@ -145,9 +160,11 @@ cdef class KdTreeFLANN:
     """FLANN-backed kd-tree over a PointCloud (pcl::KdTreeFLANN)."""
 
     cdef cKdTreeFLANN[PointXYZ]* me
+    cdef bint has_input
 
     def __cinit__(self, PointCloud pc=None):
         self.me = new cKdTreeFLANN[PointXYZ]()
+        self.has_input = False
         if pc is not None:
             self.set_InputCloud(pc)
 
@@ -156,7 +173,14 @@ cdef class KdTreeFLANN:
         self.me = NULL
 
     def set_InputCloud(self, PointCloud pc not None):
+        requirePoints(deref(pc.ptr()), b"KdTreeFLANN", 1, False)
         self.me.setInputCloud(pc.thisptr_shared)
+        self.has_input = True
+
+    cdef cKdTreeFLANN[PointXYZ]* _ready(self) except NULL:
+        if not self.has_input:
+            raise RuntimeError("set_InputCloud(...) is required first")
+        return self.me
 
     def set_epsilon(self, float eps):
         self.me.setEpsilon(eps)
@@ -169,7 +193,7 @@ cdef class KdTreeFLANN:
 
         Returns ``(indices, sqr_distances)``, both of shape ``(len(pc), k)``.
         """
-        return _k_search_cloud(self.me, pc, k)
+        return _k_search_cloud(self._ready(), pc, k)
 
     def nearest_k_search_for_point(self, PointCloud pc not None,
                                    Py_ssize_t index, int k=1):
@@ -177,7 +201,7 @@ cdef class KdTreeFLANN:
 
         Returns ``(indices, sqr_distances)``, both of length ``k``.
         """
-        return _k_search_point(self.me, pc, index, k)
+        return _k_search_point(self._ready(), pc, index, k)
 
     def radius_search_for_cloud(self, PointCloud pc not None, double radius,
                                 unsigned int max_nn=0):
@@ -188,7 +212,7 @@ cdef class KdTreeFLANN:
         so *max_nn* must be given — an unbounded search has no rectangular
         shape to return.
         """
-        return _radius_search_cloud(self.me, pc, radius, max_nn)
+        return _radius_search_cloud(self._ready(), pc, radius, max_nn)
 
 
 cdef class OrganizedNeighbor:
@@ -329,6 +353,7 @@ cdef class FlannSearch:
         self.me = NULL
 
     def set_InputCloud(self, PointCloud pc not None):
+        requirePoints(deref(pc.ptr()), b"FlannSearch", 1, False)
         with nogil:
             self.me.setInputCloud(pc.thisptr_shared)
         self.has_input = True

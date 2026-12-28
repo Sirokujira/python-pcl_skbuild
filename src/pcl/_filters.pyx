@@ -78,6 +78,7 @@ from pcl._pointtypes cimport (
     PointCloud_PointXYZRGB, PointCloud_PointXYZRGBA, wrap_xyzrgb_cloud,
     wrap_xyzrgba_cloud)
 
+from pcl.pxd.compat.input_checks cimport requireInput
 from pcl._pointcloud cimport PointCloud
 
 
@@ -324,6 +325,7 @@ cdef class RadiusOutlierRemoval:
     def filter(self):
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        requireInput(deref(self.me), b"RadiusOutlierRemoval", 0, True)
         with nogil:
             self.me.filter(deref(out))
         return pc
@@ -433,9 +435,12 @@ cdef class ProjectInliers:
     """
 
     cdef cProjectInliers[PointXYZ]* me
+    # PCL dereferences the coefficients without checking them.
+    cdef bint has_coefficients
 
     def __cinit__(self, PointCloud pc=None):
         self.me = new cProjectInliers[PointXYZ]()
+        self.has_coefficients = False
         if pc is not None:
             self.set_InputCloud(pc)
 
@@ -461,13 +466,18 @@ cdef class ProjectInliers:
         for value in coefficients:
             deref(holder).values.push_back(value)
         self.me.setModelCoefficients(holder)
+        self.has_coefficients = True
 
     def set_copy_all_data(self, bint value):
         self.me.setCopyAllData(value)
 
     def filter(self):
+        if not self.has_coefficients:
+            raise RuntimeError(
+                "ProjectInliers needs set_model_coefficients() first")
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        requireInput(deref(self.me), b"ProjectInliers", 0, False)
         with nogil:
             self.me.filter(deref(out))
         return pc
@@ -1249,6 +1259,24 @@ cdef class BilateralFilter:
         return pc
 
 
+# SacModel -> (number of coefficients, whether it reads normals), for the
+# models pcl::ModelOutlierRemoval::initSACModel builds.
+_MODEL_COEFFICIENTS = {
+    <int> model_types.SACMODEL_PLANE: (4, False),
+    <int> model_types.SACMODEL_LINE: (6, False),
+    <int> model_types.SACMODEL_CIRCLE2D: (3, False),
+    <int> model_types.SACMODEL_SPHERE: (4, False),
+    <int> model_types.SACMODEL_PARALLEL_LINE: (6, False),
+    <int> model_types.SACMODEL_PERPENDICULAR_PLANE: (4, False),
+    <int> model_types.SACMODEL_CYLINDER: (7, True),
+    <int> model_types.SACMODEL_NORMAL_PLANE: (4, True),
+    <int> model_types.SACMODEL_CONE: (7, True),
+    <int> model_types.SACMODEL_NORMAL_SPHERE: (4, True),
+    <int> model_types.SACMODEL_NORMAL_PARALLEL_PLANE: (4, True),
+    <int> model_types.SACMODEL_PARALLEL_PLANE: (4, False),
+}
+
+
 cdef class ModelOutlierRemoval:
     """Keep the points that fit a known model (pcl::ModelOutlierRemoval).
 
@@ -1260,9 +1288,17 @@ cdef class ModelOutlierRemoval:
     """
 
     cdef cModelOutlierRemoval[PointXYZ]* me
+    cdef object model
+    cdef size_t n_coefficients
+    cdef PointCloud cloud
+    cdef PointCloud_Normal normals
 
     def __cinit__(self, PointCloud pc=None):
         self.me = new cModelOutlierRemoval[PointXYZ]()
+        self.model = None
+        self.n_coefficients = 0
+        self.cloud = None
+        self.normals = None
         if pc is not None:
             self.set_InputCloud(pc)
 
@@ -1272,10 +1308,16 @@ cdef class ModelOutlierRemoval:
 
     def set_InputCloud(self, PointCloud pc not None):
         self.me.setInputCloud(pc.thisptr_shared)
+        self.cloud = pc
 
     def set_ModelType(self, int model):
-        """One of the `pcl.SACMODEL_*` constants."""
+        """One of the `pcl.SACMODEL_*` constants: the plane, line, 2-D
+        circle, sphere, cylinder and cone models and their parallel,
+        perpendicular and normal variants."""
+        if model not in _MODEL_COEFFICIENTS:
+            raise ValueError("ModelOutlierRemoval has no model %d" % model)
         self.me.setModelType(<model_types.SacModel> model)
+        self.model = model
 
     def get_ModelType(self):
         return <int> self.me.getModelType()
@@ -1288,6 +1330,7 @@ cdef class ModelOutlierRemoval:
         if coefficients.values.empty():
             raise ValueError("model coefficients must not be empty")
         self.me.setModelCoefficients(coefficients)
+        self.n_coefficients = coefficients.values.size()
 
     def set_Threshold(self, float threshold):
         self.me.setThreshold(threshold)
@@ -1297,6 +1340,7 @@ cdef class ModelOutlierRemoval:
 
     def set_InputNormals(self, PointCloud_Normal normals not None):
         self.me.setInputNormals(normals.thisptr_shared)
+        self.normals = normals
 
     def set_NormalDistanceWeight(self, double weight):
         self.me.setNormalDistanceWeight(weight)
@@ -1308,6 +1352,23 @@ cdef class ModelOutlierRemoval:
         self.me.setNegative(negative)
 
     def filter(self):
+        # PCL dereferences a null model, or reads distances it never
+        # computed, when any of these is missing.
+        if self.model is None or self.n_coefficients == 0:
+            raise RuntimeError("set_ModelType(...) and "
+                               "set_ModelCoefficients(...) are required first")
+        expected, needs_normals = _MODEL_COEFFICIENTS[self.model]
+        if self.n_coefficients != expected:
+            raise ValueError("this model takes %d coefficients, got %d"
+                             % (expected, self.n_coefficients))
+        requireInput(deref(self.me), b"ModelOutlierRemoval", 0, False)
+        if needs_normals:
+            if self.normals is None:
+                raise RuntimeError(
+                    "this model needs normals: set_InputNormals(...) first")
+            if self.normals.size != self.cloud.size:
+                raise ValueError("%d normals for %d points"
+                                 % (self.normals.size, self.cloud.size))
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
         with nogil:

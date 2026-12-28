@@ -47,6 +47,10 @@ cdef _flatten(polygons, Py_ssize_t n_points, vector[int]& indices,
         if len(polygon) < 3:
             raise ValueError("a polygon needs at least 3 vertices, got %d"
                              % len(polygon))
+        polygon = [int(value) for value in polygon]
+        if len(set(polygon)) != len(polygon):
+            # VTK's smoothing and decimation dereference a null cell.
+            raise ValueError("polygon %r names a vertex twice" % (polygon,))
         counts.push_back(<int> len(polygon))
         for value in polygon:
             index = <int> value

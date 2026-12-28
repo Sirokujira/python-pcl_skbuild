@@ -29,6 +29,7 @@ from libc.stdint cimport uint8_t
 from libcpp cimport bool as cbool
 from libcpp.memory cimport shared_ptr
 from libcpp.string cimport string
+from libcpp.vector cimport vector
 
 from pcl.pxd.point_types cimport (
     Normal, PointNormal, PointWithViewpoint, PointXYZI, PointXYZRGB,
@@ -39,6 +40,7 @@ from pcl.pxd.point_cloud cimport PointCloud as cPointCloud
 from pcl.pxd.io.pcd_io cimport loadPCDFile, savePCDFile
 from pcl.pxd.io.ply_io cimport loadPLYFile, savePLYFile
 from pcl.pxd.io.obj_io cimport loadOBJFile
+from pcl.pxd.compat.input_checks cimport keepFinite, updateDense
 from pcl.pxd.compat.transform_args cimport (
     isRigidTransform, transformCloud)
 
@@ -138,6 +140,7 @@ cdef class PointCloud_PointXYZI:
             p.y = arr[i, 1]
             p.z = arr[i, 2]
             p.intensity = arr[i, 3]
+        updateDense(deref(self.ptr()))
 
     def to_array(self):
         """Return an ``(n, 4)`` float32 array: x, y, z, intensity."""
@@ -169,6 +172,7 @@ cdef class PointCloud_PointXYZI:
             p.z = z
             p.intensity = intensity
             i += 1
+        updateDense(deref(self.ptr()))
 
     def to_list(self):
         return self.to_array().tolist()
@@ -184,6 +188,15 @@ cdef class PointCloud_PointXYZI:
 
     def __reduce__(self):
         return type(self), (self.to_list(),)
+
+    def remove_nan(self):
+        """Return ``(cloud, indices)``: a copy without the points whose
+        coordinates are NaN or infinite, and the original index of every
+        point kept."""
+        cdef PointCloud_PointXYZI result = PointCloud_PointXYZI()
+        cdef vector[int] kept
+        keepFinite(deref(self.ptr()), deref(result.ptr()), kept)
+        return result, [kept[i] for i in range(kept.size())]
 
     def _from_pcd_file(self, path):
         cdef string s = _topath(path)
@@ -344,6 +357,7 @@ cdef class PointCloud_PointXYZRGB:
             p.y = arr[i, 1]
             p.z = arr[i, 2]
             p.rgb = arr[i, 3]
+        updateDense(deref(self.ptr()))
 
     def to_array(self):
         """Return an ``(n, 4)`` float32 array: x, y, z, packed rgb.
@@ -412,6 +426,7 @@ cdef class PointCloud_PointXYZRGB:
             p.g = rgb[i, 1]
             p.b = rgb[i, 2]
             p.a = 255
+        updateDense(deref(self.ptr()))
 
     def from_list(self, _list):
         pts = list(_list)
@@ -426,6 +441,7 @@ cdef class PointCloud_PointXYZRGB:
             p.z = z
             p.rgb = rgb
             i += 1
+        updateDense(deref(self.ptr()))
 
     def to_list(self):
         return self.to_array().tolist()
@@ -441,6 +457,15 @@ cdef class PointCloud_PointXYZRGB:
 
     def __reduce__(self):
         return type(self), (self.to_list(),)
+
+    def remove_nan(self):
+        """Return ``(cloud, indices)``: a copy without the points whose
+        coordinates are NaN or infinite, and the original index of every
+        point kept."""
+        cdef PointCloud_PointXYZRGB result = PointCloud_PointXYZRGB()
+        cdef vector[int] kept
+        keepFinite(deref(self.ptr()), deref(result.ptr()), kept)
+        return result, [kept[i] for i in range(kept.size())]
 
     def _from_pcd_file(self, path):
         cdef string s = _topath(path)
@@ -577,6 +602,7 @@ cdef class PointCloud_PointXYZRGBA:
             p.y = arr[i, 1]
             p.z = arr[i, 2]
             p.rgb = arr[i, 3]
+        updateDense(deref(self.ptr()))
 
     def to_array(self):
         """Return an ``(n, 4)`` float32 array: x, y, z, packed rgb."""
@@ -643,6 +669,7 @@ cdef class PointCloud_PointXYZRGBA:
             p.g = rgba[i, 1]
             p.b = rgba[i, 2]
             p.a = rgba[i, 3]
+        updateDense(deref(self.ptr()))
 
     @property
     def is_organized(self):
@@ -681,6 +708,7 @@ cdef class PointCloud_PointXYZRGBA:
                 p.g = rgba[row, col, 1]
                 p.b = rgba[row, col, 2]
                 p.a = rgba[row, col, 3]
+        updateDense(deref(self.ptr()))
 
     def make_SHOTColorEstimation(self):
         """Return a SHOTColorEstimation with this cloud as input."""
@@ -761,6 +789,7 @@ cdef class PointCloud_PointXYZRGBA:
             p.z = z
             p.rgb = rgb
             i += 1
+        updateDense(deref(self.ptr()))
 
     def to_list(self):
         return self.to_array().tolist()
@@ -776,6 +805,15 @@ cdef class PointCloud_PointXYZRGBA:
 
     def __reduce__(self):
         return type(self), (self.to_list(),)
+
+    def remove_nan(self):
+        """Return ``(cloud, indices)``: a copy without the points whose
+        coordinates are NaN or infinite, and the original index of every
+        point kept."""
+        cdef PointCloud_PointXYZRGBA result = PointCloud_PointXYZRGBA()
+        cdef vector[int] kept
+        keepFinite(deref(self.ptr()), deref(result.ptr()), kept)
+        return result, [kept[i] for i in range(kept.size())]
 
     def _from_pcd_file(self, path):
         cdef string s = _topath(path)
@@ -906,6 +944,7 @@ cdef class PointCloud_Normal:
             p.normal_y = arr[i, 1]
             p.normal_z = arr[i, 2]
             p.curvature = arr[i, 3]
+        updateDense(deref(self.ptr()))
 
     def to_array(self):
         """Return an ``(n, 4)`` float32 array:
@@ -1019,6 +1058,7 @@ cdef class PointCloud_PointNormal:
             p.normal_y = arr[i, 4]
             p.normal_z = arr[i, 5]
             p.curvature = arr[i, 6]
+        updateDense(deref(self.ptr()))
 
     def to_array(self):
         """Return an ``(n, 7)`` float32 array: x, y, z, normal_x, normal_y, normal_z, curvature."""
@@ -1056,6 +1096,7 @@ cdef class PointCloud_PointNormal:
             p.normal_z = normal_z
             p.curvature = curvature
             i += 1
+        updateDense(deref(self.ptr()))
 
     def to_list(self):
         return self.to_array().tolist()
@@ -1071,6 +1112,15 @@ cdef class PointCloud_PointNormal:
 
     def __reduce__(self):
         return type(self), (self.to_list(),)
+
+    def remove_nan(self):
+        """Return ``(cloud, indices)``: a copy without the points whose
+        coordinates are NaN or infinite, and the original index of every
+        point kept."""
+        cdef PointCloud_PointNormal result = PointCloud_PointNormal()
+        cdef vector[int] kept
+        keepFinite(deref(self.ptr()), deref(result.ptr()), kept)
+        return result, [kept[i] for i in range(kept.size())]
 
     def _from_pcd_file(self, path):
         cdef string s = _topath(path)
@@ -1155,6 +1205,7 @@ cdef class PointCloud_PointNormal:
             p.normal_z = m.normal_z
             p.curvature = m.curvature
         return self
+        updateDense(deref(self.ptr()))
 
     def to_xyz_cloud(self):
         """Return the positions alone as a :class:`PointCloud`."""
@@ -1298,6 +1349,7 @@ cdef class PointCloud_PointWithViewpoint:
             p.vp_x = arr[i, 3]
             p.vp_y = arr[i, 4]
             p.vp_z = arr[i, 5]
+        updateDense(deref(self.ptr()))
 
     def to_array(self):
         """Return an ``(n, 6)`` float32 array: x, y, z, vp_x, vp_y, vp_z."""
@@ -1333,6 +1385,7 @@ cdef class PointCloud_PointWithViewpoint:
             p.vp_y = vp_y
             p.vp_z = vp_z
             i += 1
+        updateDense(deref(self.ptr()))
 
     def to_list(self):
         return self.to_array().tolist()
@@ -1348,6 +1401,15 @@ cdef class PointCloud_PointWithViewpoint:
 
     def __reduce__(self):
         return type(self), (self.to_list(),)
+
+    def remove_nan(self):
+        """Return ``(cloud, indices)``: a copy without the points whose
+        coordinates are NaN or infinite, and the original index of every
+        point kept."""
+        cdef PointCloud_PointWithViewpoint result = PointCloud_PointWithViewpoint()
+        cdef vector[int] kept
+        keepFinite(deref(self.ptr()), deref(result.ptr()), kept)
+        return result, [kept[i] for i in range(kept.size())]
 
     def _from_pcd_file(self, path):
         cdef string s = _topath(path)

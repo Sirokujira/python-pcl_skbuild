@@ -41,6 +41,7 @@ from pcl.pxd.compat.range_image_args cimport (
     rangeImageWidth)
 cimport pcl.pxd.compat.range_image_args as ria
 
+from pcl.pxd.compat.input_checks cimport updateDense
 from pcl._pointcloud cimport PointCloud
 
 
@@ -156,6 +157,7 @@ cdef class RangeImage:
         cdef Py_ssize_t i
         for i in range(n):
             deref(result.ptr())[<size_t> i] = points[i]
+        updateDense(deref(result.ptr()))
         return result
 
     def narf_keypoints(self, float support_size=0.2,

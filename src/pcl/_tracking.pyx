@@ -31,6 +31,7 @@ from pcl.pxd.point_cloud cimport PointCloud as cPointCloud
 from pcl.pxd.compat.tracking_args cimport (
     KLTTracker, ParticleTrackerT, addHSVColorCoherence, addNormalCoherence)
 
+from pcl.pxd.compat.input_checks cimport requirePoints
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_PointNormal, PointCloud_PointXYZRGBA, wrap_pointnormal_cloud,
@@ -237,12 +238,15 @@ cdef class ParticleFilterTracker:
         cdef PointCloud_PointNormal normal
         if self.kind == _KIND_XYZ:
             xyz = reference
+            requirePoints(deref(xyz.ptr()), b"set_ReferenceCloud", 1, True)
             self.xyz.get().setReferenceCloud(xyz.thisptr_shared)
         elif self.kind == _KIND_RGBA:
             rgba = reference
+            requirePoints(deref(rgba.ptr()), b"set_ReferenceCloud", 1, True)
             self.rgba.get().setReferenceCloud(rgba.thisptr_shared)
         else:
             normal = reference
+            requirePoints(deref(normal.ptr()), b"set_ReferenceCloud", 1, True)
             self.normal.get().setReferenceCloud(normal.thisptr_shared)
         self.has_reference = True
         if self.pending_input is not None:
@@ -302,7 +306,7 @@ cdef class ParticleFilterTracker:
                 c.compute()
 
     cdef _require(self):
-        if self.kind == _KIND_NONE:
+        if not self.has_reference:
             raise RuntimeError("set_ReferenceCloud() is required first")
 
     def get_Result(self):

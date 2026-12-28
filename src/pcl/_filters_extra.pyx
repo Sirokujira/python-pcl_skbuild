@@ -26,6 +26,7 @@ from pcl.pxd.compat.filter_args cimport (
     occlusionStates, refineNormals, voxelGridCovariance, voxelGridLabel)
 cimport pcl.pxd.compat.filter_args as fa
 
+from pcl.pxd.compat.input_checks cimport requirePoints
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointXYZRGB, wrap_normal_cloud,
@@ -313,6 +314,7 @@ cdef class NormalRefinement:
             raise ValueError("the cloud needs more than k points")
         cdef shared_ptr[cPointCloud[Normal]] holder
         holder.reset(new cPointCloud[Normal]())
+        requirePoints(deref(cloud.ptr()), b"NormalRefinement", 1, True)
         with nogil:
             refineNormals(cloud.thisptr_shared, normals.thisptr_shared,
                           self.k, self.max_iterations, self.convergence,

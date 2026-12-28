@@ -29,9 +29,11 @@ from pcl.pxd.compat.eigen_results cimport occupiedVoxelCenters
 from pcl.pxd.octree.octree_pointcloud_density cimport (
     OctreePointCloudDensity as cOctreePointCloudDensity)
 from pcl.pxd.compat.octree_args cimport (
-    VoxelCentroidOctree, intersectedVoxelCenters, intersectedVoxelIndices,
+    VoxelCentroidOctree, insideTree, intersectedVoxelCenters, intersectedVoxelIndices,
     occupiedVoxelCentersOf, voxelCentroids)
 
+from pcl.pxd.compat.input_checks cimport (
+    isFinitePoint, requireInput, requirePoints)
 from pcl._pointcloud cimport PointCloud
 from libcpp.string cimport string
 from pcl.pxd.point_types cimport PointXYZRGB
@@ -79,6 +81,7 @@ cdef class OctreePointCloudSearch:
 
     def add_points_from_input_cloud(self):
         cdef cOctreePointCloudSearch[PointXYZ]* octree = self.me
+        requireInput(deref(octree), b"octree", 0, False)
         with nogil:
             octree.addPointsFromInputCloud()
 
@@ -86,6 +89,7 @@ cdef class OctreePointCloudSearch:
         """No arguments: fit the box to the input cloud. Six arguments:
         ``min_x, min_y, min_z, max_x, max_y, max_z``."""
         if not bounds:
+            requireInput(deref(self.me), b"octree", 1, False)
             self.me.defineBoundingBox()
         elif len(bounds) == 6:
             self.me.defineBoundingBox(bounds[0], bounds[1], bounds[2],
@@ -105,7 +109,8 @@ cdef class OctreePointCloudSearch:
         return self.me.getTreeDepth()
 
     def voxel_search(self, PointCloud pc not None, Py_ssize_t index):
-        """Indices of every point sharing a voxel with ``pc[index]``."""
+        """Indices of every point sharing a voxel with ``pc[index]``;
+        empty for a point outside the tree's bounding box."""
         cdef cPointCloud[PointXYZ]* cloud = pc.ptr()
         cdef Py_ssize_t n = <Py_ssize_t> cloud.size()
         if index < 0:
@@ -113,6 +118,8 @@ cdef class OctreePointCloudSearch:
         if not 0 <= index < n:
             raise IndexError("point index out of range")
         cdef vector[int] indices
+        if not insideTree(deref(self.me), deref(cloud)[<size_t> index]):
+            return []
         self.me.voxelSearch(deref(cloud)[<size_t> index], indices)
         return [indices[i] for i in range(indices.size())]
 
@@ -123,6 +130,11 @@ cdef class OctreePointCloudSearch:
         """
         if k < 1:
             raise ValueError("k must be >= 1, got %d" % k)
+        if self.me.getLeafCount() == 0:
+            raise RuntimeError(
+                "the octree is empty: call set_InputCloud() and "
+                "add_points_from_input_cloud() first")
+        requirePoints(deref(pc.ptr()), b"query cloud", 0, True)
         import numpy as np
 
         cdef cPointCloud[PointXYZ]* query = pc.ptr()
@@ -163,6 +175,8 @@ cdef class OctreePointCloudSearch:
         if not 0 <= index < n:
             raise IndexError("point index out of range")
 
+        if not isFinitePoint(deref(cloud)[<size_t> index]):
+            raise ValueError("point %d is NaN or infinite" % index)
         cdef vector[int] indices
         cdef vector[float] sqr_distances
         cdef int found = self.me.radiusSearch(
@@ -257,6 +271,7 @@ cdef class OctreePointCloudChangeDetector:
 
     def add_points_from_input_cloud(self):
         cdef cOctreePointCloudChangeDetector[PointXYZ]* octree = self.me
+        requireInput(deref(octree), b"octree", 0, False)
         with nogil:
             octree.addPointsFromInputCloud()
 
@@ -492,6 +507,7 @@ cdef class OctreePointCloudVoxelCentroid:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
+        requireInput(deref(self.me), b"octree", 0, False)
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -579,6 +595,7 @@ cdef class OctreePointCloudDensity:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
+        requireInput(deref(self.me), b"octree", 0, False)
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -689,6 +706,7 @@ cdef class OctreePointCloudOccupancy:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
+        requireInput(deref(self.me), b"octree", 0, False)
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -753,6 +771,7 @@ cdef class OctreePointCloudPointVector:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
+        requireInput(deref(self.me), b"octree", 0, False)
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -816,6 +835,7 @@ cdef class OctreePointCloudSinglePoint:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
+        requireInput(deref(self.me), b"octree", 0, False)
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -884,6 +904,7 @@ cdef class OctreePointCloudAdjacency:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
+        requireInput(deref(self.me), b"octree", 0, False)
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):

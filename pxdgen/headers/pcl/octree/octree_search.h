@@ -10,6 +10,7 @@
 // See filters/voxel_grid.h for why the inherited methods are flattened.
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -32,6 +33,7 @@ public:
     void deleteTree();
     double getResolution() const;
     unsigned int getTreeDepth() const;
+    std::size_t getLeafCount() const;
 
     bool isVoxelOccupiedAtPoint(double point_x_arg, double point_y_arg,
                                 double point_z_arg) const;

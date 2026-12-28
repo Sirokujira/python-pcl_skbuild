@@ -34,9 +34,11 @@ candidate:
 
 They go through pcl/compat/hypotheses_args.h, which also sets the
 "complete" model list PCL leaves to the caller (without it, PapazovHV
-keeps nothing). GlobalHypothesesVerification is not wrapped: PCL's
-keeps every hypothesis it is given (see the README).
+keeps nothing). GlobalHypothesesVerification runs PCL's class copied
+with its inverted normal test fixed (pcl/compat/hv_go_fixed.h).
 """
+
+from cython.operator cimport dereference as deref
 
 from libcpp.vector cimport vector
 
@@ -50,6 +52,7 @@ from libcpp.memory cimport shared_ptr
 from pcl.pxd.point_types cimport PointXYZ
 from pcl.pxd.point_cloud cimport PointCloud as cPointCloud
 
+from pcl.pxd.compat.input_checks cimport requirePoints
 from pcl._pointcloud cimport PointCloud
 
 
@@ -273,6 +276,8 @@ cdef class Hough3DGrouping(_CorrespondenceGrouping):
         cdef bint find_holes = self.find_holes
         cdef double bin_size = self.bin_size
         cdef double threshold = self.threshold
+        requirePoints(deref(self.model.ptr()), b"Hough3DGrouping model", 0, True)
+        requirePoints(deref(self.scene.ptr()), b"Hough3DGrouping scene", 0, True)
         with nogil:
             hough3DGrouping(
                 self.model.thisptr_shared, self.scene.thisptr_shared,
@@ -381,6 +386,7 @@ cdef class _HypothesisVerification:
     def set_SceneCloud(self, PointCloud scene not None):
         if scene.size == 0:
             raise ValueError("the scene cloud is empty")
+        requirePoints(deref(scene.ptr()), b"set_SceneCloud", 1, False)
         self.scene = scene
 
     def add_Models(self, models):
@@ -393,6 +399,8 @@ cdef class _HypothesisVerification:
                                 % type(model).__name__)
             if (<PointCloud> model).size == 0:
                 raise ValueError("model %d is empty" % len(checked))
+            requirePoints(deref((<PointCloud> model).ptr()), b"add_Models",
+                          0, True)
             checked.append(model)
         self.models = checked
         self.mask = None

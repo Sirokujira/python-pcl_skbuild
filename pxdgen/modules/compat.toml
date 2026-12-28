@@ -395,3 +395,12 @@ extra_cimports = [
     "from pcl.pxd.point_types cimport PointXYZ, Normal",
     "from pcl.pxd.point_cloud cimport PointCloud",
 ]
+
+[[headers]]
+path = "headers/pcl/compat/input_checks.h"
+extern_from = "pcl/compat/input_checks.h"
+output = "../src/pcl/pxd/compat/input_checks.pxd"
+namespaces = ["pclcompat"]
+extra_cimports = [
+    "from pcl.pxd.point_cloud cimport PointCloud",
+]

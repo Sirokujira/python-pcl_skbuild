@@ -64,6 +64,9 @@ def hog(image, int bin_size=8, int n_orients=9, bint soft_bin=True):
             "image must be (height, width) or (height, width, channels), "
             "got shape %r" % (values.shape,))
 
+    if not np.isfinite(values).all():
+        # The gradient's angle indexes a lookup table unchecked.
+        raise ValueError("image contains NaN or infinite values")
     cdef int height = values.shape[0]
     cdef int width = values.shape[1]
     cdef int channels = values.shape[2]

@@ -60,6 +60,20 @@ public:
 // of 2). The list is in ray order, so the first `max_count` entries are
 // exactly the voxels the limit means; the centres are truncated to them,
 // and the limited index query is answered from those voxels.
+/// Whether `point` has a voxel key at all: voxelSearch casts
+/// `(p - min) / resolution` to unsigned and asserts on what a point
+/// outside the bounding box (or NaN) gives, and an empty tree has no box.
+template <typename Octree>
+inline bool insideTree(const Octree& octree, const pcl::PointXYZ& point) {
+    if (octree.getLeafCount() == 0) {
+        return false;
+    }
+    double x0, y0, z0, x1, y1, z1;
+    octree.getBoundingBox(x0, y0, z0, x1, y1, z1);
+    return point.x >= x0 && point.x < x1 && point.y >= y0 && point.y < y1 &&
+           point.z >= z0 && point.z < z1;
+}
+
 template <typename Octree>
 inline void intersectedVoxelCenters(const Octree& octree,
                                     const float* origin3,

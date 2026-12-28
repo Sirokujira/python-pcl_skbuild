@@ -46,6 +46,11 @@ public:
                          pcl::PointXYZ& centroid) const;
 };
 
+// Whether the point lies in the box of a non-empty tree.
+bool insideTree(
+    const pcl::octree::OctreePointCloudSearch<pcl::PointXYZ>& octree,
+    const pcl::PointXYZ& point);
+
 // Voxels a ray from `origin` along `direction` passes through, nearest
 // first; max_count 0 means all of them.
 void intersectedVoxelCenters(

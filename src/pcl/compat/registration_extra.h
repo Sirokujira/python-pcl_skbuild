@@ -15,9 +15,12 @@
 // PCL does not define).
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -30,7 +33,6 @@
 #include <pcl/registration/correspondence_estimation_organized_projection.h>
 #include <pcl/registration/correspondence_rejection_organized_boundary.h>
 #include <pcl/registration/correspondence_rejection_poly.h>
-#include <pcl/registration/correspondence_rejection_var_trimmed.h>
 #include <pcl/registration/elch.h>
 #include <pcl/registration/gicp6d.h>
 #include <pcl/registration/icp.h>
@@ -210,6 +212,14 @@ inline void correspondencesOrganizedProjection(
 
 // --- correspondence rejection -------------------------------------------
 
+/// pcl::registration::CorrespondenceRejectorVarTrimmed's criterion, not
+/// its code (1.11 through master): optimizeInlierRatio sorts the scores
+/// in place, so the test after it compares the i-th SMALLEST score with
+/// the i-th pair and keeps the first pairs of the list, whichever they
+/// are (60 bad pairs at the front: all 60 kept), and its FRMSD adds only
+/// the last score instead of every score up to it. The scores are the
+/// squared distances between the paired points, as in PCL; `lambda` is
+/// PCL's 0.95. Returns the kept pairs in their original order.
 inline void rejectVarTrimmed(const CloudPtr& source, const CloudPtr& target,
                              const std::vector<int>& pairs,
                              const std::vector<float>& distances,
@@ -218,16 +228,53 @@ inline void rejectVarTrimmed(const CloudPtr& source, const CloudPtr& target,
                              std::vector<float>& out_distances,
                              double* out_trimmed_distance,
                              double* out_trim_factor) {
-    pcl::registration::CorrespondenceRejectorVarTrimmed rejector;
-    rejector.setInputSource<Point>(source);
-    rejector.setInputTarget<Point>(target);
-    rejector.setMinRatio(min_ratio);
-    rejector.setMaxRatio(max_ratio);
+    const pcl::Correspondences given = toCorrespondences(pairs, distances);
+    out_pairs.clear();
+    out_distances.clear();
+    *out_trimmed_distance = 0.0;
+    *out_trim_factor = 0.0;
+    std::vector<double> scores(given.size());
+    std::vector<std::size_t> order;
+    for (std::size_t i = 0; i < given.size(); ++i) {
+        const Point& a = source->at(given[i].index_query);
+        const Point& b = target->at(given[i].index_match);
+        scores[i] = (a.getVector3fMap() - b.getVector3fMap()).squaredNorm();
+        if (std::isfinite(scores[i])) {
+            order.push_back(i);
+        }
+    }
+    if (order.empty()) {
+        return;
+    }
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return scores[a] < scores[b];
+    });
+    const double total = static_cast<double>(given.size());
+    const auto lowest = std::min<std::size_t>(
+        order.size(), std::max(1.0, std::floor(min_ratio * total)));
+    const auto highest = std::min<std::size_t>(
+        order.size(), std::max<double>(lowest, std::floor(max_ratio * total)));
+    double sum = 0.0;
+    double best = std::numeric_limits<double>::max();
+    std::size_t keep = lowest;
+    for (std::size_t n = 1; n <= highest; ++n) {
+        sum += scores[order[n - 1]];
+        const double frmsd = sum / n / std::pow(n / total, 2 * 0.95);
+        // On a tie (exact pairs score 0) the larger overlap wins.
+        if (n >= lowest && frmsd <= best) {
+            best = frmsd;
+            keep = n;
+        }
+    }
+    *out_trimmed_distance = scores[order[keep - 1]];
+    *out_trim_factor = keep / total;
+    order.resize(keep);
+    std::sort(order.begin(), order.end());
     pcl::Correspondences kept;
-    rejector.getRemainingCorrespondences(toCorrespondences(pairs, distances), kept);
+    for (const std::size_t i : order) {
+        kept.push_back(given[i]);
+    }
     fromCorrespondences(kept, out_pairs, out_distances);
-    *out_trimmed_distance = rejector.getTrimmedDistance();
-    *out_trim_factor = rejector.getTrimFactor();
 }
 
 inline void rejectPoly(const CloudPtr& source, const CloudPtr& target,
@@ -414,6 +461,78 @@ inline float pyramidSimilarity(int dims, const std::vector<float>& a,
     return Pyramid::comparePyramidFeatureHistograms(build(a), build(b));
 }
 
+// --- point-to-plane ICP ----------------------------------------------------
+
+/// Passes every estimate through, and throws when it is not finite.
+template <typename PointS, typename PointT>
+class FiniteEstimation
+    : public pcl::registration::TransformationEstimation<PointS, PointT, float> {
+    using Base = pcl::registration::TransformationEstimation<PointS, PointT, float>;
+    using SourceCloud = pcl::PointCloud<PointS>;
+    using TargetCloud = pcl::PointCloud<PointT>;
+
+public:
+    using Matrix4 = typename Base::Matrix4;
+    explicit FiniteEstimation(const typename Base::Ptr& inner) : inner_(inner) {}
+
+    void estimateRigidTransformation(const SourceCloud& src, const TargetCloud& tgt,
+                                     Matrix4& out) const override {
+        inner_->estimateRigidTransformation(src, tgt, out);
+        check(out);
+    }
+    void estimateRigidTransformation(const SourceCloud& src, const pcl::Indices& indices,
+                                     const TargetCloud& tgt, Matrix4& out) const override {
+        inner_->estimateRigidTransformation(src, indices, tgt, out);
+        check(out);
+    }
+    void estimateRigidTransformation(const SourceCloud& src, const pcl::Indices& src_indices,
+                                     const TargetCloud& tgt, const pcl::Indices& tgt_indices,
+                                     Matrix4& out) const override {
+        inner_->estimateRigidTransformation(src, src_indices, tgt, tgt_indices, out);
+        check(out);
+    }
+    void estimateRigidTransformation(const SourceCloud& src, const TargetCloud& tgt,
+                                     const pcl::Correspondences& pairs,
+                                     Matrix4& out) const override {
+        inner_->estimateRigidTransformation(src, tgt, pairs, out);
+        check(out);
+    }
+
+private:
+    static void check(const Matrix4& m) {
+        if (!m.allFinite()) {
+            throw std::runtime_error(
+                "the matched normals do not constrain all six degrees of freedom "
+                "(a single plane slides and spins freely), so point-to-plane ICP "
+                "has no solution; use point-to-point ICP or a cloud with more shape");
+        }
+    }
+    typename Base::Ptr inner_;
+};
+
+/// IterativeClosestPointWithNormals solves its 6 x 6 system with
+/// `ATA.inverse()`, which is singular for a plane, a sphere or any other
+/// surface that slides along itself. The NaN transform then moves the
+/// source, and the next round's kd-tree search asserts on it: aligning
+/// two scans of a floor ended the process. alignChecked throws instead.
+class CheckedNormalICP
+    : public pcl::IterativeClosestPointWithNormals<PNPoint, PNPoint> {
+public:
+    void alignChecked(PNCloud& out, float* out_matrix16) {
+        const auto original = transformation_estimation_;
+        transformation_estimation_ =
+            std::make_shared<FiniteEstimation<PNPoint, PNPoint>>(original);
+        try {
+            align(out);
+        } catch (...) {
+            transformation_estimation_ = original;
+            throw;
+        }
+        transformation_estimation_ = original;
+        copyMatrix(getFinalTransformation(), out_matrix16);
+    }
+};
+
 // --- stateful frameworks --------------------------------------------------
 
 inline std::shared_ptr<pcl::IterativeClosestPoint<Point, Point>> makeICP(
@@ -459,7 +578,15 @@ public:
         return reg_.registerCloud(cloud, delta);
     }
     void absoluteTransform(float* out16) const { copyMatrix(reg_.getAbsoluteTransform(), out16); }
-    void metaCloud(Cloud& out) const { out = *reg_.getMetaCloud(); }
+    /// Empty before the first frame (PCL returns a null pointer then).
+    void metaCloud(Cloud& out) const {
+        const auto cloud = reg_.getMetaCloud();
+        if (cloud) {
+            out = *cloud;
+        } else {
+            out.clear();
+        }
+    }
     void reset() { reg_.reset(); }
 
 private:
@@ -486,6 +613,10 @@ public:
     void setConvergenceThreshold(float threshold) { lum_.setConvergenceThreshold(threshold); }
     void compute() { lum_.compute(); }
     int size() const { return static_cast<int>(lum_.getNumVertices()); }
+    std::size_t cloudSize(int vertex) const {
+        const auto cloud = lum_.getPointCloud(vertex);
+        return cloud ? cloud->size() : 0;
+    }
     void pose(int vertex, float* out6) const {
         const Eigen::Vector6f p = lum_.getPose(vertex);
         for (int i = 0; i < 6; ++i) {
