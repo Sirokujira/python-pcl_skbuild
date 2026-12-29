@@ -22,12 +22,15 @@
 #endif
 #include <pcl/point_cloud.h>
 
+#include "pcl/compat/input_checks.h"
+
 namespace pclcompat {
 
 template <typename PointT>
 inline std::string compressCloud(
     pcl::io::OctreePointCloudCompression<PointT>& codec,
     const std::shared_ptr<pcl::PointCloud<PointT>>& cloud) {
+    requireGrid(*cloud, codec.getResolution(), kOctreeCells, "OctreePointCloudCompression");
     std::stringstream buffer;
     codec.encodePointCloud(cloud, buffer);
     return buffer.str();

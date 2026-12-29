@@ -267,7 +267,7 @@ cdef _positive(values, str what):
 
 
 cdef _non_negative(float w):
-    if w < 0:
+    if not w >= 0:
         raise ValueError("kernel weight must be non-negative")
 
 

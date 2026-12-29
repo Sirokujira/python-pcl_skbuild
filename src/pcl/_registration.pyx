@@ -47,6 +47,7 @@ from pcl.pxd.compat.registration_args cimport (
     rejectMedianDistance, rejectTrimmed, rejectSampleConsensus,
     rejectSurfaceNormal, estimateTransformation,
     validateTransformationEuclidean)
+from pcl._params cimport finite, positive
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointNormal, wrap_pointnormal_cloud)
 
@@ -58,8 +59,8 @@ from pcl.pxd.compat.registration_extra cimport (
     correspondencesBackProjection, correspondencesNormalShooting,
     correspondencesOrganizedProjection, estimateTransformationExtra,
     estimateTransformationNormals, gicp6dAlign, jointICPAlign, ndt2dAlign,
-    ppfRegister, pyramidSimilarity, rejectOrganizedBoundary, rejectPoly,
-    rejectVarTrimmed)
+    ppfRegister, prepareFpcs, pyramidSimilarity, rejectOrganizedBoundary,
+    rejectPoly, rejectVarTrimmed)
 from pcl._pointtypes cimport PointCloud_PointXYZRGBA, wrap_xyzrgba_cloud
 
 
@@ -282,10 +283,12 @@ cdef class NormalDistributionsTransform:
         self.me.setMaximumIterations(count)
 
     def set_TransformationEpsilon(self, double epsilon):
+        finite(epsilon, "epsilon")
         self.me.setTransformationEpsilon(epsilon)
 
     def set_Resolution(self, float resolution):
         """Voxel size of the target's normal-distribution grid."""
+        positive(resolution, "resolution")
         self.me.setResolution(resolution)
 
     def get_Resolution(self):
@@ -430,7 +433,7 @@ cdef class SampleConsensusPrerejective:
 
     def set_MaxCorrespondenceDistance(self, float distance):
         """Inlier threshold, in the cloud's own units."""
-        if distance <= 0:
+        if not distance > 0:
             raise ValueError(
                 "max_correspondence_distance must be > 0, got %r" % distance)
         self.max_correspondence_distance = distance
@@ -640,7 +643,7 @@ cdef class SampleConsensusInitialAlignment:
         self.correspondence_randomness = 10
 
     def set_MinSampleDistance(self, float distance):
-        if distance < 0:
+        if not distance >= 0:
             raise ValueError("min_sample_distance cannot be negative")
         self.min_sample_distance = distance
 
@@ -648,7 +651,7 @@ cdef class SampleConsensusInitialAlignment:
         return self.min_sample_distance
 
     def set_MaxCorrespondenceDistance(self, float distance):
-        if distance <= 0:
+        if not distance > 0:
             raise ValueError("max_correspondence_distance must be > 0")
         self.max_correspondence_distance = distance
 
@@ -738,21 +741,25 @@ cdef class FPCSInitialAlignment:
     """
 
     cdef cFPCSInitialAlignment[PointXYZ, PointXYZ]* me
+    cdef float delta
+    cdef bint normalize
 
     def __cinit__(self):
         self.me = new cFPCSInitialAlignment[PointXYZ, PointXYZ]()
+        self.delta, self.normalize = 1.0, True  # PCL's defaults
 
     def __dealloc__(self):
         del self.me
         self.me = NULL
 
     def set_Delta(self, float delta, bint normalize=False):
-        if delta <= 0:
-            raise ValueError("delta must be positive")
+        positive(delta, "delta")
         self.me.setDelta(delta, normalize)
+        self.delta = delta
+        self.normalize = normalize
 
     def get_Delta(self):
-        return self.me.getDelta()
+        return self.delta
 
     def set_ApproxOverlap(self, float overlap):
         if not 0.0 < overlap <= 1.0:
@@ -769,8 +776,11 @@ cdef class FPCSInitialAlignment:
         return self.me.getScoreThreshold()
 
     def set_NumberOfSamples(self, int samples):
-        if samples <= 0:
-            raise ValueError("number_of_samples must be > 0")
+        # PCL keeps each point with probability samples / n, and reads past
+        # an empty selection, which happens about once in e^samples.
+        if samples < 20:
+            raise ValueError("number_of_samples must be >= 20, got %d"
+                             % samples)
         self.me.setNumberOfSamples(samples)
 
     def set_MaxNormalDifference(self, float degrees):
@@ -798,6 +808,8 @@ cdef class FPCSInitialAlignment:
         cdef cPointCloud[PointXYZ]* out = estimate.ptr()
         self.me.setInputSource(source.thisptr_shared)
         self.me.setInputTarget(target.thisptr_shared)
+        prepareFpcs(deref(self.me), source.thisptr_shared,
+                    target.thisptr_shared, self.delta, self.normalize)
         with nogil:
             self.me.align(deref(out))
             finalTransformation(deref(self.me), buf)
@@ -817,6 +829,8 @@ cdef class KFPCSInitialAlignment:
     """
 
     cdef cKFPCSInitialAlignment[PointXYZ, PointXYZ]* me
+    cdef float delta
+    cdef bint normalize
     cdef bint has_delta
 
     def __cinit__(self):
@@ -828,13 +842,14 @@ cdef class KFPCSInitialAlignment:
         self.me = NULL
 
     def set_Delta(self, float delta, bint normalize=False):
-        if delta <= 0:
-            raise ValueError("delta must be positive")
+        positive(delta, "delta")
         self.me.setDelta(delta, normalize)
+        self.delta = delta
+        self.normalize = normalize
         self.has_delta = True
 
     def get_Delta(self):
-        return self.me.getDelta()
+        return self.delta
 
     def set_ApproxOverlap(self, float overlap):
         if not 0.0 < overlap <= 1.0:
@@ -851,8 +866,11 @@ cdef class KFPCSInitialAlignment:
         return self.me.getScoreThreshold()
 
     def set_NumberOfSamples(self, int samples):
-        if samples <= 0:
-            raise ValueError("number_of_samples must be > 0")
+        # PCL keeps each point with probability samples / n, and reads past
+        # an empty selection, which happens about once in e^samples.
+        if samples < 20:
+            raise ValueError("number_of_samples must be >= 20, got %d"
+                             % samples)
         self.me.setNumberOfSamples(samples)
 
     def set_MaxNormalDifference(self, float degrees):
@@ -900,6 +918,8 @@ cdef class KFPCSInitialAlignment:
         cdef cPointCloud[PointXYZ]* out = estimate.ptr()
         self.me.setInputSource(source.thisptr_shared)
         self.me.setInputTarget(target.thisptr_shared)
+        prepareFpcs(deref(self.me), source.thisptr_shared,
+                    target.thisptr_shared, self.delta, False)
         with nogil:
             self.me.align(deref(out))
             finalTransformation(deref(self.me), buf)
@@ -971,7 +991,7 @@ def estimate_correspondences(PointCloud source not None,
     keeps only mutual nearest neighbours). Distances are SQUARED.
     """
     cdef double limit = 0.0 if max_distance is None else float(max_distance)
-    if max_distance is not None and limit <= 0:
+    if max_distance is not None and not limit > 0:
         raise ValueError("max_distance must be positive")
     cdef vector[int] pairs
     cdef vector[float] distances
@@ -996,7 +1016,7 @@ def reject_by_distance(pairs, distances, float max_distance):
     """Drop correspondences farther apart than `max_distance` (in the
     cloud's own units, NOT squared)
     (pcl::registration::CorrespondenceRejectorDistance)."""
-    if max_distance <= 0:
+    if not max_distance > 0:
         raise ValueError("max_distance must be positive")
     cdef vector[int] p_in, p_out
     cdef vector[float] d_in, d_out
@@ -1065,7 +1085,7 @@ def reject_by_features(pairs, distances, source_features, target_features,
 def reject_median_distance(pairs, distances, double factor=1.0):
     """Drop correspondences farther than `factor` times the median
     distance (pcl::registration::CorrespondenceRejectorMedianDistance)."""
-    if factor <= 0:
+    if not factor > 0:
         raise ValueError("factor must be positive")
     cdef vector[int] p_in, p_out
     cdef vector[float] d_in, d_out
@@ -1100,7 +1120,7 @@ def reject_sample_consensus(PointCloud source not None,
     transform they agree on (identity when nothing survived).
     `inlier_threshold` is in the cloud's own units.
     """
-    if inlier_threshold <= 0:
+    if not inlier_threshold > 0:
         raise ValueError("inlier_threshold must be positive")
     if max_iterations <= 0:
         raise ValueError("max_iterations must be positive")
@@ -1201,7 +1221,7 @@ def validate_transformation(PointCloud source not None,
     cdef float buf[16]
     _matrix16(transform, buf)
     cdef double limit = 0.0 if max_range is None else float(max_range)
-    if max_range is not None and limit <= 0:
+    if max_range is not None and not limit > 0:
         raise ValueError("max_range must be positive")
     if source.size == 0 or target.size == 0:
         raise ValueError("both clouds must have points")
@@ -1264,7 +1284,7 @@ def estimate_transformation_point_to_plane(
 cdef double _max_distance(max_distance) except? -1:
     if max_distance is None:
         return 0.0
-    if max_distance <= 0:
+    if not max_distance > 0:
         raise ValueError("max_distance must be positive")
     return max_distance
 
@@ -1337,7 +1357,7 @@ def estimate_correspondences_organized_projection(
     one pixel to the left. Build it from pixel centres (``u + 0.5``)."""
     if target.ptr().height < 2:
         raise ValueError("the target must be an organized cloud")
-    if fx <= 0 or fy <= 0:
+    if not fx > 0 or not fy > 0:
         raise ValueError("focal lengths must be positive")
     cdef double limit = _max_distance(max_distance)
     cdef vector[int] pairs
@@ -1527,7 +1547,7 @@ cdef class _AlignSettings:
         return self.max_iterations
 
     def set_MaxCorrespondenceDistance(self, double distance):
-        if distance <= 0:
+        if not distance > 0:
             raise ValueError("distance must be positive")
         self.max_correspondence_distance = distance
 
@@ -1548,7 +1568,7 @@ cdef class GeneralizedIterativeClosestPoint6D(_AlignSettings):
     cdef float lab_weight
 
     def __cinit__(self, float lab_weight=0.032):
-        if lab_weight < 0:
+        if not lab_weight >= 0:
             raise ValueError("lab_weight must be >= 0")
         self.lab_weight = lab_weight
         self.max_iterations = 50
@@ -1616,7 +1636,7 @@ cdef class NormalDistributionsTransform2D(_AlignSettings):
         cx, cy = centre
         ex, ey = extent
         sx, sy = step
-        if ex <= 0 or ey <= 0 or sx <= 0 or sy <= 0:
+        if not (ex > 0 and ey > 0 and sx > 0 and sy > 0):
             raise ValueError("extent and step must be positive")
         self.centre[0], self.centre[1] = cx, cy
         self.extent[0], self.extent[1] = ex, ey
@@ -1709,8 +1729,10 @@ cdef class PPFRegistration:
     cdef float rotation_threshold
 
     def __cinit__(self, float angle_step=0.20943951, float distance_step=0.01):
-        if angle_step <= 0 or distance_step <= 0:
-            raise ValueError("steps must be positive")
+        if not 0.001 <= angle_step <= 3.1416:
+            raise ValueError("angle_step must be 0.001..pi, got %r"
+                             % angle_step)
+        positive(distance_step, "distance_step")
         self.angle_step = angle_step
         self.distance_step = distance_step
         self.sampling_rate = 10
@@ -1766,7 +1788,7 @@ cdef class IncrementalRegistration:
 
     def __cinit__(self, double max_correspondence_distance=0.05,
                   int max_iterations=50, double transformation_epsilon=1e-8):
-        if max_correspondence_distance <= 0 or max_iterations < 1:
+        if not max_correspondence_distance > 0 or max_iterations < 1:
             raise ValueError("distance must be positive, iterations >= 1")
         self.me = new IncrementalICP(max_correspondence_distance,
                                      max_iterations, transformation_epsilon)
@@ -1810,7 +1832,7 @@ cdef class MetaRegistration:
 
     def __cinit__(self, double max_correspondence_distance=0.05,
                   int max_iterations=50, double transformation_epsilon=1e-8):
-        if max_correspondence_distance <= 0 or max_iterations < 1:
+        if not max_correspondence_distance > 0 or max_iterations < 1:
             raise ValueError("distance must be positive, iterations >= 1")
         self.me = new MetaICP(max_correspondence_distance, max_iterations,
                               transformation_epsilon)

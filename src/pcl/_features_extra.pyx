@@ -72,7 +72,8 @@ from pcl.pxd.compat.feature_types cimport (
     multiscaleInterestRegions, pairFeatures, persistentFPFH)
 cimport pcl.pxd.compat.feature_types as ft
 
-from pcl.pxd.compat.input_checks cimport requireInput
+from pcl.pxd.compat.input_checks cimport requireGrid, requireInput
+from pcl._params cimport finite, positive
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointXYZI, PointCloud_PointXYZRGBA,
@@ -184,6 +185,7 @@ cdef class FPFHEstimationOMP:
         _need(self.n_input >= 0, "set_InputCloud(...) is required first")
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[FPFHSignature33] out
+        requireInput(deref(self.me), b"FPFHEstimationOMP", 0, False)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 33)
@@ -224,7 +226,7 @@ cdef class SHOTEstimationOMP:
         self.has_normals = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
@@ -295,7 +297,7 @@ cdef class SHOTColorEstimation:
         self.has_normals = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
@@ -358,7 +360,7 @@ cdef class SHOTColorEstimationOMP:
         self.has_normals = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
@@ -426,6 +428,7 @@ cdef class PFHRGBEstimation:
         _need(self.has_input, "set_InputCloud(...) is required first")
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[PFHRGBSignature250] out
+        requireInput(deref(self.me), b"PFHRGBEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 250)
@@ -476,15 +479,13 @@ cdef class ShapeContext3DEstimation:
 
     def set_RadiusSearch(self, double radius):
         """Outer radius of the grid."""
-        if radius <= 0:
-            raise ValueError("radius must be positive")
+        positive(radius, "radius")
         self.me.setRadiusSearch(radius)
         self.radius = radius
 
     def set_MinimalRadius(self, double radius):
         """Inner radius of the first shell (PCL default 0.1)."""
-        if radius <= 0:
-            raise ValueError("radius must be positive")
+        positive(radius, "radius")
         self.me.setMinimalRadius(radius)
 
     def get_MinimalRadius(self):
@@ -493,8 +494,7 @@ cdef class ShapeContext3DEstimation:
     def set_PointDensityRadius(self, double radius):
         """Radius used to count a neighbour's local density (PCL default
         0.2)."""
-        if radius <= 0:
-            raise ValueError("radius must be positive")
+        positive(radius, "radius")
         self.me.setPointDensityRadius(radius)
 
     def get_PointDensityRadius(self):
@@ -510,6 +510,7 @@ cdef class ShapeContext3DEstimation:
                 "PCL would only log that and return nothing"
                 % (self.radius, self.me.getMinimalRadius()))
         cdef cPointCloud[ShapeContext1980] out
+        requireInput(deref(self.me), b"ShapeContext3DEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 1980)
@@ -546,22 +547,19 @@ cdef class UniqueShapeContext:
         self.has_input = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
-            raise ValueError("radius must be positive")
+        positive(radius, "radius")
         self.me.setRadiusSearch(radius)
         self.radius = radius
 
     def set_MinimalRadius(self, double radius):
-        if radius <= 0:
-            raise ValueError("radius must be positive")
+        positive(radius, "radius")
         self.me.setMinimalRadius(radius)
 
     def get_MinimalRadius(self):
         return self.me.getMinimalRadius()
 
     def set_PointDensityRadius(self, double radius):
-        if radius <= 0:
-            raise ValueError("radius must be positive")
+        positive(radius, "radius")
         self.me.setPointDensityRadius(radius)
 
     def get_PointDensityRadius(self):
@@ -569,8 +567,7 @@ cdef class UniqueShapeContext:
 
     def set_LocalRadius(self, double radius):
         """Radius of the neighbourhood the reference frame comes from."""
-        if radius <= 0:
-            raise ValueError("radius must be positive")
+        positive(radius, "radius")
         self.me.setLocalRadius(radius)
 
     def get_LocalRadius(self):
@@ -632,6 +629,7 @@ cdef class PPFEstimation:
         _need(self.n_input >= 0, "set_InputCloud(...) is required first")
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[PPFSignature] out
+        requireInput(deref(self.me), b"PPFEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 5)
@@ -681,6 +679,7 @@ cdef class PPFRGBEstimation:
         _need(self.has_input, "set_InputCloud(...) is required first")
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[PPFRGBSignature] out
+        requireInput(deref(self.me), b"PPFRGBEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 8)
@@ -731,6 +730,7 @@ cdef class CPPFEstimation:
         _need(self.has_input, "set_InputCloud(...) is required first")
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[CPPFSignature] out
+        requireInput(deref(self.me), b"CPPFEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 11)
@@ -779,7 +779,7 @@ cdef class SHOTLocalReferenceFrameEstimation:
         self.has_input = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
@@ -819,7 +819,7 @@ cdef class SHOTLocalReferenceFrameEstimationOMP:
         self.has_input = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
@@ -871,7 +871,7 @@ cdef class BOARDLocalReferenceFrameEstimation:
         self.has_normals = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
@@ -968,13 +968,13 @@ cdef class FLARELocalReferenceFrameEstimation:
         self.has_normals = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
 
     def set_TangentRadius(self, float radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setTangentRadius(radius)
         self.has_tangent = True
@@ -1008,6 +1008,8 @@ cdef class FLARELocalReferenceFrameEstimation:
         _need(self.has_tangent, "set_TangentRadius(...) is required first: "
               "PCL logs and returns nothing without it")
         cdef cPointCloud[ReferenceFrame] out
+        requireInput(deref(self.me),
+                     b"FLARELocalReferenceFrameEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         return _frames(out)
@@ -1070,6 +1072,7 @@ cdef class IntensityGradientEstimation:
         _need(self.has_input, "set_InputCloud(...) is required first")
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[IntensityGradient] out
+        requireInput(deref(self.me), b"IntensityGradientEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 3)
@@ -1116,7 +1119,7 @@ cdef class IntensitySpinEstimation:
         self.has_input = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
@@ -1217,7 +1220,7 @@ cdef class RIFTEstimation:
         self.has_gradient = True
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
@@ -1244,6 +1247,7 @@ cdef class RIFTEstimation:
         _need(self.has_gradient, "set_InputGradient(...) is required first")
         _need(self.has_radius, "set_RadiusSearch(...) is required first")
         cdef cPointCloud[Histogram32] out
+        requireInput(deref(self.me), b"RIFTEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 32)
@@ -1286,8 +1290,8 @@ cdef class LinearLeastSquaresNormalEstimation:
 
     def set_NormalSmoothingSize(self, float size):
         """Half-size of the depth window, in pixels (default 9)."""
-        if size <= 0:
-            raise ValueError("size must be positive")
+        if not 1 <= size <= 1e6:
+            raise ValueError("size must be 1..1e6, got %r" % size)
         self.me.setNormalSmoothingSize(size)
 
     def set_DepthDependentSmoothing(self, bint enable):
@@ -1296,7 +1300,7 @@ cdef class LinearLeastSquaresNormalEstimation:
 
     def set_MaxDepthChangeFactor(self, float factor):
         """Depth jump (per unit of depth) treated as an edge."""
-        if factor <= 0:
+        if not factor > 0:
             raise ValueError("factor must be positive")
         self.me.setMaxDepthChangeFactor(factor)
 
@@ -1306,6 +1310,8 @@ cdef class LinearLeastSquaresNormalEstimation:
         cdef shared_ptr[cPointCloud[Normal]] holder
         holder.reset(new cPointCloud[Normal]())
         cdef cPointCloud[Normal]* out = holder.get()
+        requireInput(deref(self.me),
+                     b"LinearLeastSquaresNormalEstimation", 0, False)
         with nogil:
             self.me.compute(deref(out))
         return wrap_normal_cloud(holder)
@@ -1393,6 +1399,7 @@ cdef class OrganizedEdgeBase:
         _need(self.has_input, "set_InputCloud(...) is required first")
         cdef cPointCloud[Label] labels
         cdef vector[PointIndices] indices
+        requireInput(deref(self.me), b"OrganizedEdgeBase", 0, False)
         with nogil:
             self.me.compute(labels, indices)
         return _edge_result(labels, indices)
@@ -1458,6 +1465,7 @@ cdef class OrganizedEdgeFromNormals:
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[Label] labels
         cdef vector[PointIndices] indices
+        requireInput(deref(self.me), b"OrganizedEdgeFromNormals", 0, False)
         with nogil:
             self.me.compute(labels, indices)
         return _edge_result(labels, indices)
@@ -1515,6 +1523,7 @@ cdef class OrganizedEdgeFromRGB:
         _need(self.has_input, "set_InputCloud(...) is required first")
         cdef cPointCloud[Label] labels
         cdef vector[PointIndices] indices
+        requireInput(deref(self.me), b"OrganizedEdgeFromRGB", 0, False)
         with nogil:
             self.me.compute(labels, indices)
         return _edge_result(labels, indices)
@@ -1587,6 +1596,7 @@ cdef class OrganizedEdgeFromRGBNormals:
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[Label] labels
         cdef vector[PointIndices] indices
+        requireInput(deref(self.me), b"OrganizedEdgeFromRGBNormals", 0, False)
         with nogil:
             self.me.compute(labels, indices)
         return _edge_result(labels, indices)
@@ -1644,8 +1654,9 @@ cdef class GFPFHEstimation:
         self.has_input = True
 
     def set_OctreeLeafSize(self, double size):
-        if size <= 0:
-            raise ValueError("size must be positive")
+        if not 0 < size <= 1e15:  # squared in a float
+            raise ValueError("size must be positive and at most 1e15, got %r"
+                             % size)
         self.me.setOctreeLeafSize(size)
 
     def get_OctreeLeafSize(self):
@@ -1664,6 +1675,10 @@ cdef class GFPFHEstimation:
         import numpy as np
         _need(self.has_input, "set_InputCloud(cloud, labels) is required first")
         cdef cPointCloud[GFPFHSignature16] out
+        # an octree of this leaf is walked cell by cell
+        requireGrid(deref(self.cloud), self.me.getOctreeLeafSize(), 1 << 20,
+                    b"GFPFHEstimation")
+        requireInput(deref(self.me), b"GFPFHEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         if out.size() != 1:
@@ -1732,7 +1747,7 @@ cdef class ROPSEstimation:
 
     def set_SupportRadius(self, float radius):
         """Radius of the local surface each descriptor covers."""
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setSupportRadius(radius)
         self.me.setRadiusSearch(radius)
@@ -1766,6 +1781,7 @@ cdef class ROPSEstimation:
                 chosen.get().push_back(index)
             self.me.setIndices(chosen)
         cdef cPointCloud[Histogram135] out
+        requireInput(deref(self.me), b"ROPSEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         result = _rows(<Py_ssize_t> out.size(), 135)
@@ -1835,16 +1851,14 @@ cdef class NormalBasedSignatureEstimation:
 
     def set_RadiusSearch(self, double radius):
         """Neighbourhood whose normals are averaged at each sample."""
-        if radius <= 0:
-            raise ValueError("radius must be positive")
+        positive(radius, "radius")
         self.me.setRadiusSearch(radius)
         self.has_radius = True
 
     def set_Scale(self, float scale):
         """h: the outermost circle has radius 2 h. No default: PCL's 0
         samples every circle at the point itself."""
-        if not scale > 0:
-            raise ValueError("scale must be positive")
+        positive(scale, "scale")
         self.me.setScale(scale)
         self.has_scale = True
 
@@ -1911,7 +1925,7 @@ cdef class StatisticalMultiscaleInterestRegionExtraction:
 
     def set_ScalesVector(self, scales):
         values = [float(s) for s in scales]
-        if not values or min(values) <= 0:
+        if not values or not all(v > 0 for v in values):
             raise ValueError("scales must be a non-empty list of positive "
                              "radii")
         self.scales = values
@@ -1968,14 +1982,14 @@ cdef class MultiscaleFeaturePersistence:
 
     def set_ScalesVector(self, scales):
         values = [float(s) for s in scales]
-        if not values or min(values) <= 0:
+        if not values or not all(v > 0 for v in values):
             raise ValueError("scales must be a non-empty list of positive "
                              "radii")
         self.scales = values
 
     def set_Alpha(self, float alpha):
         """Standard deviations from the mean a feature must keep."""
-        if alpha <= 0:
+        if not alpha > 0:
             raise ValueError("alpha must be positive")
         self.alpha = alpha
 

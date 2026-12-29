@@ -32,6 +32,7 @@ from pcl.pxd.compat.tracking_args cimport (
     KLTTracker, ParticleTrackerT, addHSVColorCoherence, addNormalCoherence)
 
 from pcl.pxd.compat.input_checks cimport requirePoints
+from pcl._params cimport positive
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_PointNormal, PointCloud_PointXYZRGBA, wrap_pointnormal_cloud,
@@ -355,10 +356,8 @@ cdef _check_common(int particle_num, double step_noise, double resolution,
                    int threads):
     if particle_num <= 0:
         raise ValueError("particle_num must be > 0, got %r" % particle_num)
-    if step_noise <= 0:
-        raise ValueError("step_noise must be > 0, got %r" % step_noise)
-    if resolution <= 0:
-        raise ValueError("resolution must be > 0, got %r" % resolution)
+    positive(step_noise, "step_noise")
+    positive(resolution, "resolution")
     if threads <= 0:
         raise ValueError("threads must be > 0, got %r" % threads)
 
@@ -386,9 +385,9 @@ cdef class KLDAdaptiveParticleFilterTracker(ParticleFilterTracker):
             raise ValueError(
                 "max_particle_num (%d) must be >= particle_num (%d)"
                 % (max_particle_num, particle_num))
-        if bin_size <= 0:
+        if not bin_size > 0:
             raise ValueError("bin_size must be > 0, got %r" % bin_size)
-        if epsilon <= 0:
+        if not epsilon > 0:
             raise ValueError("epsilon must be > 0, got %r" % epsilon)
         if not 0.0 < delta < 1.0:
             raise ValueError("delta must be in (0, 1), got %r" % delta)
@@ -439,6 +438,7 @@ cdef class PyramidalKLTTracker:
     cdef size_t keypoints
     cdef unsigned int width
     cdef unsigned int height
+    cdef unsigned int window
 
     def __cinit__(self, int levels=5, int window_width=7,
                   int window_height=7):
@@ -449,6 +449,7 @@ cdef class PyramidalKLTTracker:
             raise ValueError("the window must be odd and at least 3 x 3")
         self.me = new KLTTracker(levels, window_width, window_height)
         self.has_input = False
+        self.window = max(window_width, window_height)
         self.has_points = False
         self.keypoints = 100
 
@@ -459,6 +460,9 @@ cdef class PyramidalKLTTracker:
     def set_InputCloud(self, PointCloud_PointXYZRGBA cloud not None):
         if cloud.height <= 1:
             raise ValueError("PyramidalKLTTracker needs an organized cloud")
+        if self.window > min(cloud.width, cloud.height):
+            raise ValueError("the %d-pixel window does not fit a %d x %d frame"
+                             % (self.window, cloud.width, cloud.height))
         self.me.setInputCloud(cloud.thisptr_shared)
         self.width = cloud.width
         self.height = cloud.height

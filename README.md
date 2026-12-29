@@ -229,6 +229,23 @@ Algorithms that do skip NaN points (voxel grids, normals, the target of
 an ICP, a kd-tree's own cloud) still accept them. `cloud.is_dense` now
 says whether the points are all finite however the cloud was filled.
 
+### Parameters PCL does not check
+
+Nor does PCL check its parameters: a NaN radius, a voxel of 1e-30, a
+window larger than the image or a table of 0 entries segfaults, aborts or
+never returns. These raise `ValueError` too, at the setter or, when it
+depends on the data, at the call. Three to know about:
+
+- A feature estimator needs `set_KSearch` or `set_RadiusSearch`, not
+  both. PCL logs the mistake and returns no rows; here it is a
+  `RuntimeError`.
+- Voxel and leaf sizes must leave fewer than 2^29 cells along each axis
+  of the cloud (a dense grid, fewer than 1e9 cells in all).
+- FPCS / KFPCS refuse a `delta` that is too large for the cloud's size
+  and sample count: the matches they store would not fit in memory.
+
+A value that is merely slow -- two billion iterations -- is accepted.
+
 ### Wrapped so far
 
 | area | classes |

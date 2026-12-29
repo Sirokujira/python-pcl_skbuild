@@ -134,7 +134,7 @@ cdef class SampleConsensusModel:
 
     def set_RadiusLimits(self, double min_radius, double max_radius):
         """Reject fits whose radius falls outside the range."""
-        if min_radius < 0 or max_radius < min_radius:
+        if not 0 <= min_radius <= max_radius:
             raise ValueError("need 0 <= min_radius <= max_radius")
         sacModelSetRadiusLimits(self.thisptr, min_radius, max_radius)
 

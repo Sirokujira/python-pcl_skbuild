@@ -359,7 +359,7 @@ cdef class FlannSearch:
         self.has_input = True
 
     def set_Epsilon(self, double eps):
-        if eps < 0:
+        if not eps >= 0:
             raise ValueError("eps must be >= 0")
         self.me.setEpsilon(eps)
 

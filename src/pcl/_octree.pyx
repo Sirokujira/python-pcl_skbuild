@@ -33,7 +33,9 @@ from pcl.pxd.compat.octree_args cimport (
     occupiedVoxelCentersOf, voxelCentroids)
 
 from pcl.pxd.compat.input_checks cimport (
-    isFinitePoint, requireInput, requirePoints)
+    isFinitePoint, requireGrid, requireInput, requireOctree, requireOctreeBox,
+    requirePoints)
+from pcl._params cimport positive
 from pcl._pointcloud cimport PointCloud
 from libcpp.string cimport string
 from pcl.pxd.point_types cimport PointXYZRGB
@@ -65,8 +67,7 @@ cdef class OctreePointCloudSearch:
     cdef cOctreePointCloudSearch[PointXYZ]* me
 
     def __cinit__(self, double resolution, PointCloud pc=None):
-        if resolution <= 0:
-            raise ValueError("resolution must be > 0, got %r" % resolution)
+        positive(resolution, "resolution")
         self.me = new cOctreePointCloudSearch[PointXYZ](resolution)
         if pc is not None:
             self.set_InputCloud(pc)
@@ -81,7 +82,7 @@ cdef class OctreePointCloudSearch:
 
     def add_points_from_input_cloud(self):
         cdef cOctreePointCloudSearch[PointXYZ]* octree = self.me
-        requireInput(deref(octree), b"octree", 0, False)
+        requireOctree(deref(octree))
         with nogil:
             octree.addPointsFromInputCloud()
 
@@ -90,8 +91,11 @@ cdef class OctreePointCloudSearch:
         ``min_x, min_y, min_z, max_x, max_y, max_z``."""
         if not bounds:
             requireInput(deref(self.me), b"octree", 1, False)
+            requireOctree(deref(self.me))
             self.me.defineBoundingBox()
         elif len(bounds) == 6:
+            requireOctreeBox(deref(self.me), bounds[0], bounds[1], bounds[2],
+                             bounds[3], bounds[4], bounds[5])
             self.me.defineBoundingBox(bounds[0], bounds[1], bounds[2],
                                       bounds[3], bounds[4], bounds[5])
         else:
@@ -255,8 +259,7 @@ cdef class OctreePointCloudChangeDetector:
     cdef cOctreePointCloudChangeDetector[PointXYZ]* me
 
     def __cinit__(self, double resolution, PointCloud pc=None):
-        if resolution <= 0:
-            raise ValueError("resolution must be > 0, got %r" % resolution)
+        positive(resolution, "resolution")
         self.me = new cOctreePointCloudChangeDetector[PointXYZ](resolution)
         if pc is not None:
             self.set_InputCloud(pc)
@@ -271,7 +274,7 @@ cdef class OctreePointCloudChangeDetector:
 
     def add_points_from_input_cloud(self):
         cdef cOctreePointCloudChangeDetector[PointXYZ]* octree = self.me
-        requireInput(deref(octree), b"octree", 0, False)
+        requireOctree(deref(octree))
         with nogil:
             octree.addPointsFromInputCloud()
 
@@ -338,8 +341,8 @@ cdef class OctreePointCloudCompression:
                 <= profiles.MANUAL_CONFIGURATION
                 or profile == profiles.COMPRESSION_PROFILE_COUNT):
             raise ValueError("unknown compression profile %d" % profile)
-        if point_resolution <= 0 or octree_resolution <= 0:
-            raise ValueError("resolutions must be positive")
+        positive(point_resolution, "point_resolution")
+        positive(octree_resolution, "octree_resolution")
         if not 1 <= color_bit_resolution <= 8:
             raise ValueError("color_bit_resolution must be 1..8")
         self.me = new cOctreePointCloudCompression[PointXYZ](
@@ -405,8 +408,8 @@ cdef class OctreePointCloudCompressionRGB:
                 <= profiles.MANUAL_CONFIGURATION
                 or profile == profiles.COMPRESSION_PROFILE_COUNT):
             raise ValueError("unknown compression profile %d" % profile)
-        if point_resolution <= 0 or octree_resolution <= 0:
-            raise ValueError("resolutions must be positive")
+        positive(point_resolution, "point_resolution")
+        positive(octree_resolution, "octree_resolution")
         if not 1 <= color_bit_resolution <= 8:
             raise ValueError("color_bit_resolution must be 1..8")
         self.me = new cOctreePointCloudCompression[PointXYZRGB](
@@ -492,8 +495,7 @@ cdef class OctreePointCloudVoxelCentroid:
     cdef VoxelCentroidOctree* me
 
     def __cinit__(self, double resolution, PointCloud pc=None):
-        if resolution <= 0:
-            raise ValueError("resolution must be > 0, got %r" % resolution)
+        positive(resolution, "resolution")
         self.me = new VoxelCentroidOctree(resolution)
         if pc is not None:
             self.set_InputCloud(pc)
@@ -507,7 +509,7 @@ cdef class OctreePointCloudVoxelCentroid:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
-        requireInput(deref(self.me), b"octree", 0, False)
+        requireOctree(deref(self.me))
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -534,6 +536,7 @@ cdef class OctreePointCloudVoxelCentroid:
         if self.me.getLeafCount() > 0:
             raise RuntimeError(
                 "define_bounding_box must come before any points are added")
+        requireOctreeBox(deref(self.me), x0, y0, z0, x1, y1, z1)
         self.me.defineBoundingBox(x0, y0, z0, x1, y1, z1)
 
     def is_voxel_occupied_at_point(self, point):
@@ -580,8 +583,7 @@ cdef class OctreePointCloudDensity:
     cdef cOctreePointCloudDensity[PointXYZ]* me
 
     def __cinit__(self, double resolution, PointCloud pc=None):
-        if resolution <= 0:
-            raise ValueError("resolution must be > 0, got %r" % resolution)
+        positive(resolution, "resolution")
         self.me = new cOctreePointCloudDensity[PointXYZ](resolution)
         if pc is not None:
             self.set_InputCloud(pc)
@@ -595,7 +597,7 @@ cdef class OctreePointCloudDensity:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
-        requireInput(deref(self.me), b"octree", 0, False)
+        requireOctree(deref(self.me))
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -622,6 +624,7 @@ cdef class OctreePointCloudDensity:
         if self.me.getLeafCount() > 0:
             raise RuntimeError(
                 "define_bounding_box must come before any points are added")
+        requireOctreeBox(deref(self.me), x0, y0, z0, x1, y1, z1)
         self.me.defineBoundingBox(x0, y0, z0, x1, y1, z1)
 
     def is_voxel_occupied_at_point(self, point):
@@ -657,6 +660,7 @@ cdef _define_bounding_box(_VariantOctree* octree, min_point, max_point):
     if octree.getLeafCount() > 0:
         raise RuntimeError(
             "define_bounding_box must come before any points are added")
+    requireOctreeBox(deref(octree), x0, y0, z0, x1, y1, z1)
     octree.defineBoundingBox(x0, y0, z0, x1, y1, z1)
 
 
@@ -691,8 +695,7 @@ cdef class OctreePointCloudOccupancy:
     cdef cOctreePointCloudOccupancy[PointXYZ]* me
 
     def __cinit__(self, double resolution, PointCloud pc=None):
-        if resolution <= 0:
-            raise ValueError("resolution must be > 0, got %r" % resolution)
+        positive(resolution, "resolution")
         self.me = new cOctreePointCloudOccupancy[PointXYZ](resolution)
         if pc is not None:
             self.set_InputCloud(pc)
@@ -706,7 +709,7 @@ cdef class OctreePointCloudOccupancy:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
-        requireInput(deref(self.me), b"octree", 0, False)
+        requireOctree(deref(self.me))
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -736,9 +739,13 @@ cdef class OctreePointCloudOccupancy:
 
     def set_occupied_voxel_at_point(self, point):
         """Mark the voxel holding ``(x, y, z)`` occupied, storing nothing."""
-        self.me.setOccupiedVoxelAtPoint(_point(point))
+        cdef PointXYZ p = _point(point)
+        requireOctreeBox(deref(self.me), p.x, p.y, p.z, p.x, p.y, p.z)
+        self.me.setOccupiedVoxelAtPoint(p)
 
     def set_occupied_voxels_at_points_from_cloud(self, PointCloud pc not None):
+        self.me.setInputCloud(pc.thisptr_shared)
+        requireOctree(deref(self.me))
         self.me.setOccupiedVoxelsAtPointsFromCloud(pc.thisptr_shared)
 
     def get_occupied_voxel_centers(self):
@@ -756,8 +763,7 @@ cdef class OctreePointCloudPointVector:
     cdef cOctreePointCloudPointVector[PointXYZ]* me
 
     def __cinit__(self, double resolution, PointCloud pc=None):
-        if resolution <= 0:
-            raise ValueError("resolution must be > 0, got %r" % resolution)
+        positive(resolution, "resolution")
         self.me = new cOctreePointCloudPointVector[PointXYZ](resolution)
         if pc is not None:
             self.set_InputCloud(pc)
@@ -771,7 +777,7 @@ cdef class OctreePointCloudPointVector:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
-        requireInput(deref(self.me), b"octree", 0, False)
+        requireOctree(deref(self.me))
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -820,8 +826,7 @@ cdef class OctreePointCloudSinglePoint:
     cdef cOctreePointCloudSinglePoint[PointXYZ]* me
 
     def __cinit__(self, double resolution, PointCloud pc=None):
-        if resolution <= 0:
-            raise ValueError("resolution must be > 0, got %r" % resolution)
+        positive(resolution, "resolution")
         self.me = new cOctreePointCloudSinglePoint[PointXYZ](resolution)
         if pc is not None:
             self.set_InputCloud(pc)
@@ -835,7 +840,7 @@ cdef class OctreePointCloudSinglePoint:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
-        requireInput(deref(self.me), b"octree", 0, False)
+        requireOctree(deref(self.me))
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):
@@ -889,8 +894,7 @@ cdef class OctreePointCloudAdjacency:
     cdef cOctreePointCloudAdjacency[PointXYZ]* me
 
     def __cinit__(self, double resolution, PointCloud pc=None):
-        if resolution <= 0:
-            raise ValueError("resolution must be > 0, got %r" % resolution)
+        positive(resolution, "resolution")
         self.me = new cOctreePointCloudAdjacency[PointXYZ](resolution)
         if pc is not None:
             self.set_InputCloud(pc)
@@ -904,7 +908,7 @@ cdef class OctreePointCloudAdjacency:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def add_points_from_input_cloud(self):
-        requireInput(deref(self.me), b"octree", 0, False)
+        requireOctree(deref(self.me))
         self.me.addPointsFromInputCloud()
 
     def delete_tree(self):

@@ -46,6 +46,8 @@
 #include <pcl/ml/kmeans.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
+
+#include "pcl/compat/input_checks.h"
 #ifndef _WIN32
 #include <pcl/ml/svm_wrapper.h>
 #else
@@ -375,6 +377,7 @@ inline bool crfSegment(const pcl::PointCloud<pcl::PointXYZRGB>& cloud,
     out.clear();
     const std::size_t n = cloud.size();
     const bool use_normals = !normals.empty();
+    requireGrid(cloud, std::min({leaf_x, leaf_y, leaf_z}), kOctreeCells, "CrfSegmentation");
     // voxel of every finite point, in a grid anchored at the minimum
     std::vector<Eigen::Vector3i> ijk(n);
     std::vector<bool> valid(n, false);
@@ -469,6 +472,21 @@ inline bool crfSegment(const pcl::PointCloud<pcl::PointXYZRGB>& cloud,
         for (int l = 0; l < nl; ++l) {
             unary[static_cast<std::size_t>(v) * nl + l] = l == slot ? p_energy : n_energy;
         }
+    }
+    // A width far below one grid step puts neighbours 2^31 lattice cells
+    // apart, and DenseCrf computes them in an int.
+    const auto width = [](const std::vector<float>& w, int count) {
+        for (int i = 0; i < count; ++i) {
+            if (!(w[i] >= 1e-3f) || !std::isfinite(w[i])) {
+                throw std::invalid_argument(
+                    "CrfSegmentation: kernel widths must be finite and at least 0.001");
+            }
+        }
+    };
+    width(smoothness, 3);
+    width(appearance, 6);
+    if (use_normals && surface[6] > 0) {
+        width(surface, 6);
     }
     pcl::DenseCrf crf(nv, nl);
     crf.setUnaryEnergy(unary);

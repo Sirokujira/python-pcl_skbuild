@@ -52,7 +52,7 @@ cdef class HarrisKeypoint6D:
 
     def __cinit__(self, PointCloud_PointXYZRGB pc=None, float radius=0.01,
                   float threshold=0.0):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me = new cHarrisKeypoint6D[PointXYZRGB, PointXYZI](radius,
                                                                threshold)
@@ -69,7 +69,7 @@ cdef class HarrisKeypoint6D:
         self.has_input = True
 
     def set_Radius(self, float radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadius(radius)
 

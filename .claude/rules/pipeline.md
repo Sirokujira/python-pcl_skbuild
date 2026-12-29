@@ -556,6 +556,34 @@ and its FRMSD adds one score where the paper sums them;
 reads a single descriptor as 153 one-dimensional points, past the end of
 the matrix; the shim counts descriptors first.
 
+The parameter checks (`_params.pxd`, `input_checks.h`). A second sweep
+took every numeric argument the test suite passes and re-ran the test,
+in a forked child, with 0, -1, 1, +-2^31, NaN, inf, 1e+-30 and a few
+mid-range values in its place: some 50 arguments ended the process or
+never returned. The families: `if x <= 0` does not catch NaN (write
+`not x > 0`, or `positive()`); a cell size the cloud does not fit --
+an octree keeps its width as `1 << depth` in an int and doubles until
+the point is inside, `requireOctree` -- a window larger than the image;
+a table of size 0; a `bad_alloc` inside an OpenMP loop, which is
+`std::terminate` and cannot be caught, so it must be predicted
+(`prepareFpcs`, whose threshold was measured). Not refused: values that
+are only slow. Run such a sweep with `OMP_THREAD_LIMIT=1`, since libgomp
+hangs in a forked child.
+
+Wrong whatever the parameters, found on the way (1.11 through master
+unless noted): the stereo ratio filter searches a range that ends before
+it starts when the best disparity is the first or one of the last two,
+and the peak filter indexes with the -2 a rejected pixel returns;
+`stereo_matchers.h` is the two matchers rewritten on
+`GrayStereoMatching`, identical to PCL's on 60 random pairs with the
+ratio filter off. `FPCSInitialAlignment` with a normalised delta
+multiplies it by the point spacing on EVERY `align()`; `prepareFpcs` sets
+it again first. `Feature::initCompute` logs a missing or double search
+and returns no rows; `requireInput` recognises a `pcl::Feature` and
+throws. GlobalHypothesesVerification queried a kd-tree of the scene
+before its normal-less points were dropped unless clutter detection was
+on; `hv_go_fixed.h` rebuilds it.
+
 Not every quirk is worth absorbing, though. PCL's octree treats the FIRST
 point of a cloud specially: `voxelSearch` can miss it, and
 `getPointIndicesFromNewVoxels` reports index 0 as new even for an

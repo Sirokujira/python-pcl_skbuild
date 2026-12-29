@@ -34,6 +34,7 @@ from pcl.pxd.compat.mesh_args cimport (
     saveMesh)
 
 from pcl.pxd.compat.input_checks cimport requireInput, requirePoints
+from pcl._params cimport finite, positive
 from pcl._pointcloud cimport PointCloud, wrap_cloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointNormal, wrap_pointnormal_cloud)
@@ -143,6 +144,8 @@ cdef class MovingLeastSquares:
         return self.me.getSearchRadius()
 
     def set_polynomial_order(self, int order):
+        if order > 20:
+            raise ValueError("polynomial order must be <= 20, got %d" % order)
         self.me.setPolynomialOrder(order)
 
     def get_polynomial_order(self):
@@ -392,6 +395,8 @@ cdef class GreedyProjectionTriangulation:
         return self.me.getMu()
 
     def set_MaximumNearestNeighbors(self, int count):
+        if count < 1:
+            raise ValueError("count must be >= 1, got %d" % count)
         self.me.setMaximumNearestNeighbors(count)
 
     def get_MaximumNearestNeighbors(self):
@@ -490,6 +495,7 @@ cdef class MarchingCubesHoppe:
     def set_IsoLevel(self, float level):
         """Implicit-function value the surface is drawn at (0 = on the
         points)."""
+        finite(level, "level")
         self.me.setIsoLevel(level)
 
     def get_IsoLevel(self):
@@ -503,6 +509,9 @@ cdef class MarchingCubesHoppe:
 
     def set_PercentageExtendGrid(self, float percentage):
         """Margin around the bounding box, as a fraction of its size."""
+        if percentage < 0:
+            raise ValueError("percentage must not be negative")
+        finite(percentage, "percentage")
         self.me.setPercentageExtendGrid(percentage)
 
     def get_PercentageExtendGrid(self):
@@ -574,6 +583,7 @@ cdef class MarchingCubesRBF:
     def set_IsoLevel(self, float level):
         """Implicit-function value the surface is drawn at (0 = on the
         points)."""
+        finite(level, "level")
         self.me.setIsoLevel(level)
 
     def get_IsoLevel(self):
@@ -587,6 +597,9 @@ cdef class MarchingCubesRBF:
 
     def set_PercentageExtendGrid(self, float percentage):
         """Margin around the bounding box, as a fraction of its size."""
+        if percentage < 0:
+            raise ValueError("percentage must not be negative")
+        finite(percentage, "percentage")
         self.me.setPercentageExtendGrid(percentage)
 
     def get_PercentageExtendGrid(self):
@@ -663,6 +676,9 @@ cdef class Poisson:
     def set_Depth(self, int depth):
         """Octree depth bounding the resolution (2^depth cells per axis);
         PCL's default is 8."""
+        # PCL packs each cell's position into 19 bits.
+        if not 1 <= depth <= 18:
+            raise ValueError("depth must be 1..18, got %d" % depth)
         self.me.setDepth(depth)
 
     def get_Depth(self):
@@ -1045,8 +1061,11 @@ cdef class GridProjection:
         self.has_input = True
 
     def set_Resolution(self, double resolution):
-        if resolution <= 0:
-            raise ValueError("resolution must be positive")
+        # The points are scaled to a unit box and every cell of the cube
+        # around it is stored.
+        if not 0.0008 <= resolution <= 1:
+            raise ValueError("resolution is a fraction of the cloud's size, "
+                             "0.0008..1, got %r" % resolution)
         self.me.setResolution(resolution)
 
     def get_Resolution(self):
@@ -1054,8 +1073,10 @@ cdef class GridProjection:
 
     def set_PaddingSize(self, int cells):
         """Cells around each occupied one that are also evaluated."""
-        if cells < 1:
-            raise ValueError("padding size must be >= 1")
+        # PCL leaves 5 cells around the points and writes past its grid
+        # when the padding does not fit in them.
+        if not 1 <= cells <= 4:
+            raise ValueError("padding size must be 1..4, got %d" % cells)
         self.me.setPaddingSize(cells)
 
     def get_PaddingSize(self):
@@ -1117,6 +1138,7 @@ cdef class BilateralUpsampling:
 
     cdef cBilateralUpsampling[PointXYZRGBA, PointXYZRGBA]* me
     cdef bint has_input
+    cdef unsigned int side
 
     def __cinit__(self, PointCloud_PointXYZRGBA pc=None):
         self.me = new cBilateralUpsampling[PointXYZRGBA, PointXYZRGBA]()
@@ -1135,6 +1157,7 @@ cdef class BilateralUpsampling:
                 "BilateralUpsampling needs an organized cloud (height > 1); "
                 "build one with from_organized_rgba_array")
         self.me.setInputCloud(pc.thisptr_shared)
+        self.side = min(pc.ptr().width, pc.ptr().height)
         self.has_input = True
 
     def set_ProjectionMatrix(self, matrix):
@@ -1165,7 +1188,7 @@ cdef class BilateralUpsampling:
     def set_SigmaColor(self, float sigma):
         """Colour difference (sum of |dr|+|dg|+|db|) a neighbour may have
         and still count."""
-        if sigma <= 0:
+        if not sigma > 0:
             raise ValueError("sigma must be positive")
         self.me.setSigmaColor(sigma)
 
@@ -1174,7 +1197,7 @@ cdef class BilateralUpsampling:
 
     def set_SigmaDepth(self, float sigma):
         """Spatial falloff of the window, in pixels."""
-        if sigma <= 0:
+        if not sigma > 0:
             raise ValueError("sigma must be positive")
         self.me.setSigmaDepth(sigma)
 
@@ -1187,6 +1210,10 @@ cdef class BilateralUpsampling:
         if not self.has_input:
             raise RuntimeError(
                 "set_InputCloud(...) is required before process()")
+        if <unsigned int> self.me.getWindowSize() >= self.side:
+            raise ValueError(
+                "the window size (%d) must be smaller than the image's "
+                "shorter side (%d)" % (self.me.getWindowSize(), self.side))
         cdef shared_ptr[cPointCloud[PointXYZRGBA]] holder
         holder.reset(new cPointCloud[PointXYZRGBA]())
         cdef cPointCloud[PointXYZRGBA]* out = holder.get()
@@ -1209,7 +1236,7 @@ cdef class SurfelSmoothing:
     cdef float _scale
 
     def __cinit__(self, float scale=0.01):
-        if scale <= 0:
+        if not scale > 0:
             raise ValueError("scale must be positive")
         self._scale = scale
         self.me = new cSurfelSmoothing[PointXYZ, Normal](scale)

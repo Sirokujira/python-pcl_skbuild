@@ -43,11 +43,27 @@ cdef _grey_pair(left, right):
     return a, b
 
 
+cdef _check_adaptive(int max_disparity, int gamma_s, int gamma_c):
+    if max_disparity < 2:
+        raise ValueError("max_disparity must be >= 2: scanline optimisation "
+                         "compares neighbouring disparities")
+    if gamma_s < 1 or gamma_c < 1:
+        raise ValueError("gamma_s and gamma_c must be >= 1")
+
+
+cdef _check_offset(int x):
+    # A negative one makes PCL read past the end of the right image.
+    if x < 0:
+        raise ValueError("x_offset must be >= 0; shift the right image "
+                         "instead")
+
+
 cdef _configure(_Matcher* m, int max_disparity, int x_offset, int ratio_filter,
                 int peak_filter, bint pre_processing, bint left_right_check,
                 int left_right_check_threshold):
     if max_disparity < 1:
         raise ValueError("max_disparity must be >= 1")
+    _check_offset(x_offset)
     m.setMaxDisparity(max_disparity)
     m.setXOffset(x_offset)
     m.setRatioFilter(ratio_filter)
@@ -64,7 +80,7 @@ cdef _compute(_Matcher* m, left, right):
     cdef int h = a.shape[0]
     cdef int w = a.shape[1]
     with nogil:
-        m.compute(&va[0, 0], &vb[0, 0], w, h)
+        m.match(&va[0, 0], &vb[0, 0], w, h)
 
 
 cdef object _disparity(_Matcher* m):
@@ -142,6 +158,7 @@ cdef class BlockBasedStereoMatching:
         self.me.setMaxDisparity(d)
 
     def set_XOffset(self, int x):
+        _check_offset(x)
         self.me.setXOffset(x)
 
     def set_RatioFilter(self, int r):
@@ -204,6 +221,7 @@ cdef class AdaptiveCostSOStereoMatching:
                   int left_right_check_threshold=1):
         if radius < 1:
             raise ValueError("radius must be >= 1")
+        _check_adaptive(max_disparity, gamma_s, gamma_c)
         self.me = new AdaptiveStereo()
         _configure(self.me, max_disparity, x_offset, ratio_filter,
                    peak_filter, pre_processing, left_right_check,
@@ -219,11 +237,11 @@ cdef class AdaptiveCostSOStereoMatching:
         self.me = NULL
 
     def set_MaxDisparity(self, int d):
-        if d < 1:
-            raise ValueError("max_disparity must be >= 1")
+        _check_adaptive(d, 1, 1)
         self.me.setMaxDisparity(d)
 
     def set_XOffset(self, int x):
+        _check_offset(x)
         self.me.setXOffset(x)
 
     def set_RatioFilter(self, int r):
@@ -247,9 +265,11 @@ cdef class AdaptiveCostSOStereoMatching:
         self.me.setRadius(radius)
 
     def set_GammaS(self, int g):
+        _check_adaptive(2, g, 1)
         self.me.setGammaS(g)
 
     def set_GammaC(self, int g):
+        _check_adaptive(2, 1, g)
         self.me.setGammaC(g)
 
     def set_SmoothWeak(self, int s):

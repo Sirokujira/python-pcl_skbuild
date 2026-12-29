@@ -58,6 +58,7 @@ from pcl.pxd.features.our_cvfh cimport (
 from pcl.pxd.features.crh cimport CRHEstimation as cCRHEstimation
 from pcl.pxd.features.moment_invariants cimport (
     MomentInvariantsEstimation as cMomentInvariantsEstimation)
+from pcl._params cimport finite
 from pcl._pointtypes cimport PointCloud_PointXYZRGB
 from pcl.pxd.features.boundary cimport (
     BoundaryEstimation as cBoundaryEstimation)
@@ -129,6 +130,7 @@ cdef class NormalEstimation:
         cdef shared_ptr[cPointCloud[Normal]] holder
         holder.reset(new cPointCloud[Normal]())
         cdef cPointCloud[Normal]* out = holder.get()
+        requireInput(deref(self.me), b"NormalEstimation", 0, False)
         with nogil:
             self.me.compute(deref(out))
         return wrap_normal_cloud(holder)
@@ -138,6 +140,7 @@ cdef class NormalEstimation:
         ``normal_x, normal_y, normal_z, curvature``."""
         import numpy as np
         cdef cPointCloud[Normal] out
+        requireInput(deref(self.me), b"NormalEstimation", 0, False)
         with nogil:
             self.me.compute(out)
 
@@ -400,6 +403,7 @@ cdef class BoundaryEstimation:
                 "BoundaryEstimation needs normals: call set_InputNormals() "
                 "with a PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef cPointCloud[Boundary] out
+        requireInput(deref(self.me), b"BoundaryEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -612,6 +616,8 @@ cdef class PrincipalCurvaturesEstimation:
                 "PrincipalCurvaturesEstimation needs normals: call set_InputNormals() with a "
                 "PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef cPointCloud[PrincipalCurvatures] out
+        requireInput(deref(self.me),
+                     b"PrincipalCurvaturesEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -684,6 +690,7 @@ cdef class PFHEstimation:
                 "PFHEstimation needs normals: call set_InputNormals() with a "
                 "PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef cPointCloud[PFHSignature125] out
+        requireInput(deref(self.me), b"PFHEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -813,6 +820,9 @@ cdef class SpinImageEstimation:
     def set_SupportAngle(self, double support_angle_cos):
         """Cosine of the largest angle between a neighbour's normal and
         the point's for it to count (0 = everything)."""
+        if not 0 <= support_angle_cos <= 1:
+            raise ValueError("the cosine must be in 0..1, got %r"
+                             % support_angle_cos)
         self.me.setSupportAngle(support_angle_cos)
 
     def set_MinPointCountInNeighbourhood(self, unsigned int count):
@@ -833,6 +843,7 @@ cdef class SpinImageEstimation:
                 "SpinImageEstimation needs normals: call set_InputNormals() with a "
                 "PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef cPointCloud[Histogram153] out
+        requireInput(deref(self.me), b"SpinImageEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -890,6 +901,7 @@ cdef class NormalEstimationOMP:
         cdef shared_ptr[cPointCloud[Normal]] holder
         holder.reset(new cPointCloud[Normal]())
         cdef cPointCloud[Normal]* out = holder.get()
+        requireInput(deref(self.me), b"NormalEstimationOMP", 0, False)
         with nogil:
             self.me.compute(deref(out))
         return wrap_normal_cloud(holder)
@@ -899,6 +911,7 @@ cdef class NormalEstimationOMP:
         ``normal_x, normal_y, normal_z, curvature``."""
         import numpy as np
         cdef cPointCloud[Normal] out
+        requireInput(deref(self.me), b"NormalEstimationOMP", 0, False)
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -1094,6 +1107,7 @@ cdef class GRSDEstimation:
                 "GRSDEstimation needs normals: call set_InputNormals() with "
                 "a PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef cPointCloud[GRSDSignature21] out
+        requireInput(deref(self.me), b"GRSDEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         if out.size() == 0:
@@ -1258,6 +1272,7 @@ cdef class CRHEstimation:
             setCRHCentroid(deref(self.me), centroid[0], centroid[1],
                            centroid[2])
         cdef cPointCloud[Histogram90] out
+        requireInput(deref(self.me), b"CRHEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         if out.size() == 0:
@@ -1301,6 +1316,7 @@ cdef class MomentInvariantsEstimation:
         """Return an ``(n, 3)`` float32 array: j1, j2, j3 per point."""
         import numpy as np
         cdef cPointCloud[MomentInvariants] out
+        requireInput(deref(self.me), b"MomentInvariantsEstimation", 0, False)
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -1338,10 +1354,12 @@ cdef class IntegralImageNormalEstimation:
     cdef unsigned int width
     cdef unsigned int height
     cdef bint computed
+    cdef float smoothing
 
     def __cinit__(self, PointCloud pc=None):
         self.me = new cIntegralImageNormalEstimation[PointXYZ, Normal]()
         self.computed = False
+        self.smoothing = 10  # PCL's default
         if pc is not None:
             self.set_InputCloud(pc)
 
@@ -1369,7 +1387,11 @@ cdef class IntegralImageNormalEstimation:
         self.me.setMaxDepthChangeFactor(factor)
 
     def set_NormalSmoothingSize(self, float size):
+        if not size >= 2:
+            raise ValueError("the smoothing size must be >= 2, got %r" % size)
+        finite(size, "size")
         self.me.setNormalSmoothingSize(size)
+        self.smoothing = size
 
     def set_DepthDependentSmoothing(self, bint enable):
         self.me.setDepthDependentSmoothing(enable)
@@ -1377,12 +1399,21 @@ cdef class IntegralImageNormalEstimation:
     def set_ViewPoint(self, float x, float y, float z):
         self.me.setViewPoint(x, y, z)
 
+    cdef int _check_window(self) except -1:
+        # PCL reads outside its integral images otherwise.
+        if self.smoothing > min(self.width, self.height):
+            raise ValueError(
+                "the smoothing size (%g) must not exceed the image's shorter "
+                "side (%d)" % (self.smoothing, min(self.width, self.height)))
+        return 0
+
     def compute(self):
         """Return an ``(n, 4)`` float32 array:
         ``normal_x, normal_y, normal_z, curvature``."""
         import numpy as np
         cdef cPointCloud[Normal] out
         requireInput(deref(self.me), b"IntegralImageNormalEstimation", 0, False)
+        self._check_window()
         with nogil:
             self.me.compute(out)
         self.computed = True
@@ -1406,6 +1437,7 @@ cdef class IntegralImageNormalEstimation:
         holder.reset(new cPointCloud[Normal]())
         cdef cPointCloud[Normal]* out = holder.get()
         requireInput(deref(self.me), b"IntegralImageNormalEstimation", 0, False)
+        self._check_window()
         with nogil:
             self.me.compute(deref(out))
         self.computed = True
@@ -1598,6 +1630,7 @@ cdef class FPFHEstimation:
                 "compute()")
 
         cdef cPointCloud[FPFHSignature33] out
+        requireInput(deref(self.me), b"FPFHEstimation", 0, False)
         with nogil:
             self.me.compute(out)
 
@@ -1656,7 +1689,7 @@ cdef class SHOTEstimation:
         self.n_normals = normals.size
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be > 0, got %r" % radius)
         self.me.setRadiusSearch(radius)
         self.has_radius = True

@@ -90,3 +90,5 @@ cdef extern from "pcl/compat/registration_extra.h" namespace "pclcompat" nogil:
         void compute() except +
         int size() except +
         void cloud(int vertex, PointCloud[PointXYZ]& out) except +
+
+    void prepareFpcs[RegT](RegT& reg, const shared_ptr[PointCloud[PointXYZ]]& source, const shared_ptr[PointCloud[PointXYZ]]& target, float delta, bool normalize) except +

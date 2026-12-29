@@ -158,12 +158,12 @@ cdef class ISSKeypoint3D:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def set_SalientRadius(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("salient radius must be positive")
         self.me.setSalientRadius(radius)
 
     def set_NonMaxRadius(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("non-max radius must be positive")
         self.me.setNonMaxRadius(radius)
 
@@ -228,7 +228,7 @@ cdef class SIFTKeypoint:
 
     def set_Scales(self, float min_scale, int n_octaves,
                    int n_scales_per_octave):
-        if min_scale <= 0 or n_octaves < 1 or n_scales_per_octave < 1:
+        if not min_scale > 0 or n_octaves < 1 or n_scales_per_octave < 1:
             raise ValueError(
                 "min_scale must be positive and both counts at least 1")
         self.me.setScales(min_scale, n_octaves, n_scales_per_octave)
@@ -298,7 +298,7 @@ cdef class SUSANKeypoint:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def set_Radius(self, float radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.me.setRadius(radius)
 
@@ -632,6 +632,8 @@ cdef class AgastKeypoint2D:
 
     def set_Threshold(self, double threshold):
         """Intensity difference a corner needs (PCL default 10)."""
+        if not 0 <= threshold <= 1e6:
+            raise ValueError("threshold must be in 0..1e6, got %r" % threshold)
         self.me.setThreshold(threshold)
 
     def get_Threshold(self):
@@ -645,6 +647,10 @@ cdef class AgastKeypoint2D:
 
     def set_MaxDataValue(self, double value):
         """Largest intensity value (255 for 8-bit colour)."""
+        # PCL bisects between the threshold and this value in whole steps.
+        if not 1 <= value <= 1e6 or value != int(value):
+            raise ValueError("the largest value must be a whole number in "
+                             "1..1e6, got %r" % value)
         self.me.setMaxDataValue(value)
 
     def get_MaxDataValue(self):
@@ -660,6 +666,11 @@ cdef class AgastKeypoint2D:
         import numpy as np
         if not self.has_input:
             raise RuntimeError("set_InputCloud(...) is required first")
+        # The score is searched for between the two; past each other, for ever.
+        if self.me.getThreshold() > self.me.getMaxDataValue():
+            raise ValueError("the threshold (%g) exceeds the largest value (%g)"
+                             % (self.me.getThreshold(),
+                                self.me.getMaxDataValue()))
         cdef cPointCloud[PointUV] out
         with nogil:
             agastDetect(deref(self.me), self.kind, out)
@@ -850,7 +861,7 @@ cdef class SmoothedSurfacesKeypoint:
         self.has_normals = True
 
     def set_InputScale(self, float scale):
-        if scale <= 0:
+        if not scale > 0:
             raise ValueError("scale must be positive")
         self.me.setInputScale(scale)
 
@@ -868,7 +879,7 @@ cdef class SmoothedSurfacesKeypoint:
                              "points: %d vs %d" % (pc.size, self.n_input))
         if normals.size != pc.size:
             raise ValueError("normals must match the smoothed cloud")
-        if scale <= 0:
+        if not scale > 0:
             raise ValueError("scale must be positive")
         addSmoothedCloud(deref(self.me), pc.thisptr_shared,
                          normals.thisptr_shared, scale)

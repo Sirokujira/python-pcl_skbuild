@@ -32,6 +32,7 @@ from pcl.pxd.compat.segmentation_args cimport (
     unarySegment, unaryTrain, unaryTrainWithLabels)
 cimport pcl.pxd.compat.segmentation_args as sa
 
+from pcl._params cimport positive
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport PointCloud_Normal, PointCloud_PointXYZRGBA
 
@@ -112,7 +113,7 @@ cdef class EuclideanClusterComparator(_Comparator):
         self.set_DistanceThreshold(distance_threshold, depth_dependent)
 
     def set_DistanceThreshold(self, float distance, bint depth_dependent=False):
-        if distance <= 0:
+        if not distance > 0:
             raise ValueError("distance_threshold must be positive")
         self.params = [distance, 1.0 if depth_dependent else 0.0]
 
@@ -152,7 +153,7 @@ cdef class _PlaneComparator(_Comparator):
             raise ValueError("normals are required")
         if not 0 < angular_threshold < math.pi:
             raise ValueError("angular_threshold is in radians, in (0, pi)")
-        if distance_threshold <= 0:
+        if not distance_threshold > 0:
             raise ValueError("distance_threshold must be positive")
         self.normals = normals
         self.params = [angular_threshold, distance_threshold,
@@ -269,7 +270,7 @@ cdef class RGBPlaneCoefficientComparator(_PlaneComparator):
         self.kind = sa.COMPARATOR_RGB_PLANE_COEFFICIENT
         self._set_plane(normals, angular_threshold, distance_threshold,
                         depth_dependent)
-        if color_threshold <= 0:
+        if not color_threshold > 0:
             raise ValueError("color_threshold must be positive")
         self.params.push_back(color_threshold)
         self.needs_colour = True
@@ -428,7 +429,7 @@ cdef class LabeledEuclideanClusterExtraction:
         self.has_labels = True
 
     def set_ClusterTolerance(self, double tolerance):
-        if tolerance <= 0:
+        if not tolerance > 0:
             raise ValueError("tolerance must be positive")
         self.tolerance = tolerance
 
@@ -447,7 +448,7 @@ cdef class LabeledEuclideanClusterExtraction:
         if not self.has_labels or <Py_ssize_t> self.labels.size() != self._input.size:
             raise RuntimeError("set_Labels() with one label per point is "
                                "required")
-        if self.tolerance <= 0:
+        if not self.tolerance > 0:
             raise RuntimeError("set_ClusterTolerance() is required")
         cdef vector[unsigned int] out_labels
         cdef vector[PointIndices] clusters
@@ -602,6 +603,7 @@ cdef class UnaryClassifier:
         self.normal_radius = radius
 
     def set_FPFHRadiusSearch(self, float radius):
+        positive(radius, "radius")
         self.fpfh_radius = radius
 
     def set_FeatureThreshold(self, float threshold):

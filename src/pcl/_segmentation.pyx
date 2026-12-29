@@ -61,6 +61,7 @@ from pcl.pxd.segmentation.supervoxel_clustering cimport (
 from pcl.pxd.compat.supervoxel_args cimport (
     SupervoxelSet, supervoxelExtract, supervoxelSummary,
     supervoxelPointLabels, lccpSegment, cpcSegment)
+from pcl._params cimport positive
 from pcl._pointtypes cimport PointCloud_PointXYZRGBA
 cimport pcl.pxd.sample_consensus.method_types as method_types
 cimport pcl.pxd.sample_consensus.model_types as model_types
@@ -68,7 +69,7 @@ from pcl.pxd.compat.sac_models cimport SAC_MODEL_ELLIPSE3D
 from pcl.pxd.compat.segmentation_args cimport (
     INVALID_LABEL, multiPlaneSegmentAndRefine)
 
-from pcl.pxd.compat.input_checks cimport requireInput
+from pcl.pxd.compat.input_checks cimport requireGrid, requireInput
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointXYZRGB, wrap_xyzrgb_cloud)
@@ -884,7 +885,7 @@ cdef class SegmentDifferences:
     def set_DistanceThreshold(self, double sqr_threshold):
         """Squared distance below which an input point counts as present
         in the target."""
-        if sqr_threshold < 0:
+        if not sqr_threshold >= 0:
             raise ValueError("the squared threshold cannot be negative")
         self.me.setDistanceThreshold(sqr_threshold)
 
@@ -1221,8 +1222,8 @@ cdef class SupervoxelClustering:
 
     def __cinit__(self, float voxel_resolution, float seed_resolution,
                   PointCloud_PointXYZRGBA pc=None):
-        if voxel_resolution <= 0 or seed_resolution <= 0:
-            raise ValueError("resolutions must be positive")
+        positive(voxel_resolution, "voxel_resolution")
+        positive(seed_resolution, "seed_resolution")
         self.me = new cSupervoxelClustering[PointXYZRGBA](
             voxel_resolution, seed_resolution)
         self.result = new SupervoxelSet[PointXYZRGBA]()
@@ -1248,8 +1249,7 @@ cdef class SupervoxelClustering:
         self.me.setNormalCloud(normals.thisptr_shared)
 
     def set_VoxelResolution(self, float resolution):
-        if resolution <= 0:
-            raise ValueError("resolution must be positive")
+        positive(resolution, "resolution")
         self.me.setVoxelResolution(resolution)
         self.voxel_resolution = resolution
 
@@ -1257,8 +1257,7 @@ cdef class SupervoxelClustering:
         return self.me.getVoxelResolution()
 
     def set_SeedResolution(self, float resolution):
-        if resolution <= 0:
-            raise ValueError("resolution must be positive")
+        positive(resolution, "resolution")
         self.me.setSeedResolution(resolution)
         self.seed_resolution = resolution
 
@@ -1295,6 +1294,9 @@ cdef class SupervoxelClustering:
         cdef vector[float] normals
         cdef vector[unsigned int] adjacency
         requireInput(deref(self.me), b"SupervoxelClustering", 1, False)
+        requireGrid(deref(self._input.ptr()), min(self.voxel_resolution,
+                                                  self.seed_resolution),
+                    1 << 29, b"SupervoxelClustering")
         with nogil:
             supervoxelExtract[PointXYZRGBA](deref(self.me), deref(self.result))
             supervoxelSummary[PointXYZRGBA](deref(self.result), labels, centroids,
@@ -1432,8 +1434,8 @@ cdef class SupervoxelClusteringXYZ:
 
     def __cinit__(self, float voxel_resolution, float seed_resolution,
                   PointCloud pc=None):
-        if voxel_resolution <= 0 or seed_resolution <= 0:
-            raise ValueError("resolutions must be positive")
+        positive(voxel_resolution, "voxel_resolution")
+        positive(seed_resolution, "seed_resolution")
         self.me = new cSupervoxelClustering[PointXYZ](
             voxel_resolution, seed_resolution)
         self.result = new SupervoxelSet[PointXYZ]()
@@ -1459,8 +1461,7 @@ cdef class SupervoxelClusteringXYZ:
         self.me.setNormalCloud(normals.thisptr_shared)
 
     def set_VoxelResolution(self, float resolution):
-        if resolution <= 0:
-            raise ValueError("resolution must be positive")
+        positive(resolution, "resolution")
         self.me.setVoxelResolution(resolution)
         self.voxel_resolution = resolution
 
@@ -1468,8 +1469,7 @@ cdef class SupervoxelClusteringXYZ:
         return self.me.getVoxelResolution()
 
     def set_SeedResolution(self, float resolution):
-        if resolution <= 0:
-            raise ValueError("resolution must be positive")
+        positive(resolution, "resolution")
         self.me.setSeedResolution(resolution)
         self.seed_resolution = resolution
 
@@ -1506,6 +1506,9 @@ cdef class SupervoxelClusteringXYZ:
         cdef vector[float] normals
         cdef vector[unsigned int] adjacency
         requireInput(deref(self.me), b"SupervoxelClusteringXYZ", 1, False)
+        requireGrid(deref(self._input.ptr()), min(self.voxel_resolution,
+                                                  self.seed_resolution),
+                    1 << 29, b"SupervoxelClusteringXYZ")
         with nogil:
             supervoxelExtract[PointXYZ](deref(self.me), deref(self.result))
             supervoxelSummary[PointXYZ](deref(self.result), labels, centroids,
@@ -1692,6 +1695,8 @@ cdef class ConditionalEuclideanClustering:
                             <void*> self.condition)
 
     def set_ClusterTolerance(self, float tolerance):
+        if not tolerance > 0:
+            raise ValueError("tolerance must be positive")
         self.me.setClusterTolerance(tolerance)
 
     def get_ClusterTolerance(self):

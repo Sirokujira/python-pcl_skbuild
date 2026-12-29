@@ -2,6 +2,7 @@
 // pxdgen/headers/pcl/compat/sac_models.h for the mirror.
 #pragma once
 
+#include <stdexcept>
 #include <memory>
 #include <vector>
 
@@ -123,6 +124,10 @@ inline bool sacModelSetNormals(const SacModelPtr& model,
         pcl::SampleConsensusModelFromNormals<Point, pcl::Normal>>(model);
     if (!with_normals) {
         return false;
+    }
+    if (!normals || !model->getInputCloud() ||
+        normals->size() != model->getInputCloud()->size()) {
+        throw std::invalid_argument("one normal per point of the model's cloud is required");
     }
     with_normals->setInputNormals(normals);
     with_normals->setNormalDistanceWeight(distance_weight);
