@@ -323,8 +323,13 @@ def test_fpcs_delta_too_large_for_the_cloud(name):
 def test_fpcs_normalises_delta_on_every_align():
     """PCL multiplies its delta by the point spacing AGAIN on each
     align(), so from the second one on it is far below the noise and
-    nothing matches. (Right on 30 of 30 time seeds, and 0 of 30 with
-    PCL's delta.)"""
+    nothing matches.
+
+    FPCS is seeded with the time and stops at the first match whose score
+    is below its threshold, 1 - overlap by default: about one align() in a
+    hundred ends at 0.02 to 0.08 instead of 0. Measured over time seeds:
+    below 0.1 on 1,188 of 1,188, and on 0 of 17,766 with PCL's delta
+    (0.27 at best)."""
     source, target = _moved(150, noise=0.002)
     align = pcl.FPCSInitialAlignment()
     align.set_NumberOfThreads(1)
@@ -332,7 +337,7 @@ def test_fpcs_normalises_delta_on_every_align():
     align.set_Delta(1.0, True)
     for _ in range(3):
         converged, _, _, fitness = align.align(source, target)
-        assert converged and fitness < 1e-3
+        assert converged and fitness < 1 - 0.9
 
 
 def test_verification_without_any_normal():
