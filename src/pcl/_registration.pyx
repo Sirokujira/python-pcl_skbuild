@@ -482,6 +482,10 @@ cdef class SampleConsensusPrerejective:
                 raise ValueError(
                     "%s_features must have one row per point: cloud %d, "
                     "features %d" % (name, cloud.size, values.shape[0]))
+            if not np.isfinite(values).all():
+                raise ValueError(
+                    "%s_features contain NaN: drop those points and their "
+                    "rows first" % name)
 
         cdef vector[float] source_flat
         cdef vector[float] target_flat
@@ -527,6 +531,8 @@ cdef _matrix16(matrix, float* buf):
     m = np.asarray(matrix, dtype=np.float32)
     if m.shape != (4, 4):
         raise ValueError("expected a 4x4 matrix, got shape %s" % (m.shape,))
+    if not np.isfinite(m).all():
+        raise ValueError("the matrix contains non-finite values")
     cdef int row, col
     for col in range(4):
         for row in range(4):
@@ -691,7 +697,7 @@ cdef class SampleConsensusInitialAlignment:
                                                   "source")
         cdef vector[float] tf = _flat_descriptors(target_features, target.size,
                                                   "target")
-        _check_pair(source, target, "align")
+        _check_pair(source, target, "align", 1, True)
         cdef float buf[16]
         cdef double fitness = 0.0
         cdef PointCloud estimate = PointCloud()
@@ -719,6 +725,9 @@ cdef vector[float] _flat_descriptors(features, Py_ssize_t n_points,
         raise ValueError(
             "%s has %d points but %d descriptors"
             % (which, n_points, arr.shape[0]))
+    if not np.isfinite(arr).all():
+        raise ValueError("%s descriptors contain NaN: drop those points and "
+                         "their rows first" % which)
     cdef vector[float] flat
     cdef float[:, ::1] view = arr
     cdef Py_ssize_t i, j

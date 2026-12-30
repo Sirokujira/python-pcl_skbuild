@@ -346,6 +346,13 @@ def write_pclzf_yuv422(path, uyvy):
         raise IOError("could not write %s" % path)
 
 
+cdef _check_mosaic(shape):
+    """PCL's demosaicing writes past the end of anything else."""
+    if min(shape) < 4 or shape[0] % 2 or shape[1] % 2:
+        raise ValueError("a Bayer mosaic needs an even width and height of "
+                         "at least 4, got %d x %d" % (shape[1], shape[0]))
+
+
 def write_pclzf_bayer8(path, bayer):
     """Write an ``(h, w)`` uint8 Bayer mosaic as .pclzf
     (pcl::io::LZFBayer8ImageWriter); read back, it is demosaiced as
@@ -354,6 +361,7 @@ def write_pclzf_bayer8(path, bayer):
     arr = np.ascontiguousarray(bayer)
     if arr.ndim != 2 or arr.dtype != np.uint8:
         raise ValueError("bayer must be an (h, w) uint8 array")
+    _check_mosaic(arr.shape)
     cdef const uint8_t[:, ::1] v = arr
     cdef string p = _path(path)
     cdef bint ok
@@ -380,6 +388,9 @@ def read_pclzf_image(path):
     if status == 2:
         raise ValueError("%s holds no colour image; use read_pclzf_depth"
                          % path)
+    if status == 3:
+        raise ValueError("%s: a Bayer mosaic needs an even width and height "
+                         "of at least 4" % path)
     return np.asarray(rgb, dtype=np.uint8).reshape(h, w, 3)
 
 
@@ -439,8 +450,7 @@ def debayer(bayer, method="bilinear"):
     arr = np.ascontiguousarray(bayer)
     if arr.ndim != 2 or arr.dtype != np.uint8:
         raise ValueError("bayer must be a (h, w) uint8 array")
-    if arr.shape[0] < 2 or arr.shape[1] < 2 or arr.shape[0] % 2 or arr.shape[1] % 2:
-        raise ValueError("the mosaic needs an even width and height >= 2")
+    _check_mosaic(arr.shape)
     out = np.empty(arr.shape + (3,), np.uint8)
     cdef const uint8_t[:, ::1] src = arr
     cdef uint8_t[:, :, ::1] dst = out

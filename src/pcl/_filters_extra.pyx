@@ -26,7 +26,8 @@ from pcl.pxd.compat.filter_args cimport (
     occlusionStates, refineNormals, voxelGridCovariance, voxelGridLabel)
 cimport pcl.pxd.compat.filter_args as fa
 
-from pcl.pxd.compat.input_checks cimport requireBilateralGrid, requirePoints
+from pcl.pxd.compat.input_checks cimport (
+    requireBilateralGrid, requireInput, requirePoints)
 from pcl._params cimport positive
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
@@ -196,6 +197,7 @@ cdef class CovarianceSampling:
             raise RuntimeError("set_InputCloud(...) is required first")
         if not self.has_normals:
             raise RuntimeError("set_Normals(...) is required first")
+        requireInput(deref(self.me), b"CovarianceSampling", 0, False)
 
     def compute_ConditionNumber(self):
         self._check()

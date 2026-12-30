@@ -47,8 +47,9 @@ FLANN_INDEX_KMEANS = sa.FLANN_INDEX_KMEANS
 
 cdef int _check_queries(Searcher* tree, PointCloud pc) except -1:
     """PCL's searches assert on a NaN query, or answer with garbage where
-    assertions are off. OrganizedNeighbor is the exception: it finds
-    nothing for one, and the frames it is made for are full of them."""
+    assertions are off. The frames OrganizedNeighbor is made for are full
+    of NaN points, so for that one the callers skip them instead: no
+    neighbours, a row of zeros."""
     if Searcher is not cOrganizedNeighbor[PointXYZ]:
         requirePoints(deref(pc.ptr()), b"query cloud", 0, True)
     return 0
@@ -76,6 +77,8 @@ cdef object _k_search_cloud(Searcher* tree, PointCloud pc, int k):
     k_indices.resize(k)
     k_sqr_distances.resize(k)
     for i in range(n):
+        if not isFinitePoint(deref(query)[<size_t> i]):
+            continue
         with nogil:
             found = tree.nearestKSearch(
                 deref(query)[<size_t> i], k, k_indices, k_sqr_distances)
@@ -109,8 +112,10 @@ cdef object _k_search_point(Searcher* tree, PointCloud pc, Py_ssize_t index,
 
     k_indices.resize(k)
     k_sqr_distances.resize(k)
-    if Searcher is not cOrganizedNeighbor[PointXYZ]:
-        if not isFinitePoint(deref(query)[<size_t> index]):
+    if not isFinitePoint(deref(query)[<size_t> index]):
+        if Searcher is cOrganizedNeighbor[PointXYZ]:
+            return ind, sqdist
+        else:
             raise ValueError("point %d is NaN or infinite" % index)
     with nogil:
         found = tree.nearestKSearch(
@@ -146,6 +151,8 @@ cdef object _radius_search_cloud(Searcher* tree, PointCloud pc, double radius,
     k_indices.resize(max_nn)
     k_sqr_distances.resize(max_nn)
     for i in range(n):
+        if not isFinitePoint(deref(query)[<size_t> i]):
+            continue
         with nogil:
             found = tree.radiusSearch(
                 deref(query)[<size_t> i], radius, k_indices,

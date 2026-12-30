@@ -79,7 +79,9 @@ from pcl.pxd.compat.eigen_results cimport (
 
 from libcpp.memory cimport shared_ptr
 
-from pcl.pxd.compat.input_checks cimport requireInput, requireNotCollinear
+from pcl.pxd.compat.input_checks cimport (
+    requireInput, requireNormals, requireNotCollinear, requirePoints,
+    useFinitePoints)
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport PointCloud_Normal, wrap_normal_cloud
 
@@ -325,6 +327,7 @@ cdef class VFHEstimation:
                 "PCL segfaults instead of reporting this.")
 
         cdef cPointCloud[VFHSignature308] out
+        requireNormals(deref(self.me), b"VFHEstimation")
         with nogil:
             self.me.compute(out)
 
@@ -785,6 +788,9 @@ cdef class SpinImageEstimation:
     """
 
     cdef cSpinImageEstimation[PointXYZ, Normal, Histogram153]* me
+    # PCL keeps these normals to itself, without a getter.
+    cdef PointCloud cloud
+    cdef PointCloud_Normal normals
     cdef bint has_normals
 
     def __cinit__(self, PointCloud pc=None):
@@ -799,10 +805,12 @@ cdef class SpinImageEstimation:
 
     def set_InputCloud(self, PointCloud pc not None):
         self.me.setInputCloud(pc.thisptr_shared)
+        self.cloud = pc
 
     def set_InputNormals(self, PointCloud_Normal normals not None):
         self.me.setInputNormals(normals.thisptr_shared)
         self.has_normals = True
+        self.normals = normals
 
     def set_KSearch(self, int k):
         self.me.setKSearch(k)
@@ -844,6 +852,10 @@ cdef class SpinImageEstimation:
                 "PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef cPointCloud[Histogram153] out
         requireInput(deref(self.me), b"SpinImageEstimation", 0, False)
+        if self.normals.size != self.cloud.size:
+            raise ValueError("SpinImageEstimation: needs one normal per point, "
+                             "got %d normals for %d points"
+                             % (self.normals.size, self.cloud.size))
         with nogil:
             self.me.compute(out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -1568,6 +1580,7 @@ cdef class FPFHEstimation:
     """
 
     cdef cFPFHEstimation[PointXYZ, Normal, FPFHSignature33]* me
+    cdef PointCloud cloud
     cdef Py_ssize_t n_input
     cdef Py_ssize_t n_normals
     cdef bint has_search
@@ -1586,6 +1599,7 @@ cdef class FPFHEstimation:
 
     def set_InputCloud(self, PointCloud pc not None):
         self.me.setInputCloud(pc.thisptr_shared)
+        self.cloud = pc
         self.n_input = pc.size
 
     def set_InputNormals(self, PointCloud_Normal normals not None):
@@ -1607,7 +1621,8 @@ cdef class FPFHEstimation:
         return self.me.getRadiusSearch()
 
     def compute(self):
-        """Return an ``(n, 33)`` float32 array, one histogram per point.
+        """Return an ``(n, 33)`` float32 array, one histogram per point
+        (NaN for a point that is NaN itself).
 
         The guards exist because PCL's own failure mode for each of these
         is an error print followed by an EMPTY output cloud — a silent
@@ -1630,19 +1645,26 @@ cdef class FPFHEstimation:
                 "compute()")
 
         cdef cPointCloud[FPFHSignature33] out
+        cdef vector[int] kept
         requireInput(deref(self.me), b"FPFHEstimation", 0, False)
-        with nogil:
-            self.me.compute(out)
+        # Given every point, PCL searches from the NaN ones as well.
+        useFinitePoints(deref(self.me), kept)
+        if not kept.empty():
+            with nogil:
+                self.me.compute(out)
 
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
-        result = np.empty((n, 33), dtype=np.float32)
+        if n != <Py_ssize_t> kept.size():
+            raise RuntimeError("FPFHEstimation returned %d rows for %d points"
+                               % (n, kept.size()))
+        result = np.full((self.cloud.size, 33), np.nan, dtype=np.float32)
         cdef float[:, ::1] view = result
         cdef FPFHSignature33* p
         cdef Py_ssize_t i, j
         for i in range(n):
             p = &out[<size_t> i]
             for j in range(33):
-                view[i, j] = p.histogram[j]
+                view[kept[i], j] = p.histogram[j]
         return result
 
 

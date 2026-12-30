@@ -200,6 +200,9 @@ cdef class DenseCrf:
         arr = np.asarray(values)
         if arr.shape != (self.n, 3):
             raise ValueError("%s must be (%d, 3)" % (what, self.n))
+        # PCL's lattice keeps its cells in 16-bit integers.
+        if not (np.abs(arr) <= 1e6).all():
+            raise ValueError("%s must be finite and within +-1e6" % what)
         return np.ascontiguousarray(arr, dtype=np.int32).ravel().tolist()
 
     def set_Positions(self, xyz):

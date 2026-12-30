@@ -79,7 +79,8 @@ from pcl._pointtypes cimport (
     PointCloud_PointXYZRGB, PointCloud_PointXYZRGBA, wrap_xyzrgb_cloud,
     wrap_xyzrgba_cloud)
 
-from pcl.pxd.compat.input_checks cimport requireBilateralGrid, requireInput
+from pcl.pxd.compat.input_checks cimport (
+    requireBilateralGrid, requireInput, useFinitePoints)
 from pcl._pointcloud cimport PointCloud
 
 
@@ -347,9 +348,14 @@ cdef class ExtractIndices:
     """
 
     cdef cExtractIndices[PointXYZ]* me
+    # Smallest and largest index: PCL does not compare them with the cloud.
+    cdef PointCloud cloud
+    cdef int lowest
+    cdef int highest
 
     def __cinit__(self, PointCloud pc=None):
         self.me = new cExtractIndices[PointXYZ]()
+        self.lowest, self.highest = 0, -1
         if pc is not None:
             self.set_InputCloud(pc)
 
@@ -359,15 +365,19 @@ cdef class ExtractIndices:
 
     def set_InputCloud(self, PointCloud pc not None):
         self.me.setInputCloud(pc.thisptr_shared)
+        self.cloud = pc
 
     def set_indices(self, indices not None):
         """Select these point indices (any iterable of ints)."""
         cdef shared_ptr[PointIndices] holder
         holder.reset(new PointIndices())
-        cdef int value
+        cdef int value, lowest = 0, highest = -1
         for value in indices:
             deref(holder).indices.push_back(value)
+            lowest = min(lowest, value)
+            highest = max(highest, value)
         self.me.setIndices(holder)
+        self.lowest, self.highest = lowest, highest
 
     def set_negative(self, bint negative):
         """Invert: keep everything the indices do NOT name."""
@@ -382,6 +392,12 @@ cdef class ExtractIndices:
     def filter(self):
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        requireInput(deref(self.me), b"ExtractIndices", 0, False)
+        if self.lowest < 0 or self.highest >= self.cloud.size:
+            raise IndexError(
+                "index %d is outside the cloud of %d points"
+                % (self.lowest if self.lowest < 0 else self.highest,
+                   self.cloud.size))
         with nogil:
             self.me.filter(deref(out))
         return pc
@@ -884,6 +900,7 @@ cdef class ShadowPoints:
                 "PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        requireInput(deref(self.me), b"ShadowPoints", 0, False)
         with nogil:
             self.me.filter(deref(out))
         return pc
@@ -949,6 +966,7 @@ cdef class NormalSpaceSampling:
                 "a PointCloud_Normal (NormalEstimation.compute_cloud())")
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        requireInput(deref(self.me), b"NormalSpaceSampling", 0, False)
         with nogil:
             self.me.filter(deref(out))
         return pc
@@ -1268,6 +1286,11 @@ cdef class BilateralFilter:
     def filter(self):
         cdef PointCloud_PointXYZI pc = PointCloud_PointXYZI()
         cdef cPointCloud[PointXYZI]* out = pc.ptr()
+        cdef vector[int] kept
+        if self.me.getHalfSize() == 0:  # PCL logs it and returns nothing
+            raise RuntimeError("set_HalfSize(...) is required first")
+        requireInput(deref(self.me), b"BilateralFilter", 0, False)
+        useFinitePoints(deref(self.me), kept)  # NaN points stay as they are
         with nogil:
             self.me.filter(deref(out))
         return pc
@@ -1407,11 +1430,16 @@ cdef class CropHull:
     cdef cCropHull[PointXYZ]* me
     # Keeps the hull cloud alive: PCL holds it by shared_ptr, but so must
     # the Python object that owns the handle.
-    cdef object hull_cloud
+    cdef PointCloud hull_cloud
+    cdef Py_ssize_t highest  # vertex index, -1 without polygons
+    cdef Py_ssize_t largest  # number of vertices of a polygon
+    cdef int dim
 
     def __cinit__(self, PointCloud pc=None):
         self.me = new cCropHull[PointXYZ]()
         self.hull_cloud = None
+        self.highest = -1
+        self.dim = 3
         if pc is not None:
             self.set_InputCloud(pc)
 
@@ -1431,16 +1459,28 @@ cdef class CropHull:
         cdef vector[Vertices] hull
         cdef Vertices polygon
         cdef int index
+        cdef Py_ssize_t highest = -1, smallest = -1, largest = 0, count
         for entry in polygons:
             polygon = Vertices()
             for index in entry:
+                if index < 0:
+                    raise IndexError("negative vertex index %d" % index)
+                highest = max(highest, index)
                 polygon.vertices.push_back(index)
+            count = <Py_ssize_t> polygon.vertices.size()
+            smallest = count if smallest < 0 else min(smallest, count)
+            largest = max(largest, count)
             hull.push_back(polygon)
+        if 0 <= smallest < 3:
+            raise ValueError("a polygon needs at least 3 vertices, got %d"
+                             % smallest)
         self.me.setHullIndices(hull)
+        self.highest, self.largest = highest, largest
 
     def set_Dim(self, int dim):
         """2 for a planar hull, 3 for a volume."""
         self.me.setDim(dim)
+        self.dim = dim
 
     def set_CropOutside(self, bint crop_outside):
         """True (the default) keeps what is inside the hull."""
@@ -1449,6 +1489,17 @@ cdef class CropHull:
     def filter(self):
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        requireInput(deref(self.me), b"CropHull", 0, False)
+        if self.highest >= 0:
+            if self.hull_cloud is None:
+                raise RuntimeError("set_HullCloud(...) is required first")
+            if self.highest >= self.hull_cloud.size:
+                raise IndexError(
+                    "vertex index %d is outside the hull cloud of %d points"
+                    % (self.highest, self.hull_cloud.size))
+            if self.dim == 3 and self.largest > 3:
+                raise ValueError("a 3-D hull must be made of triangles, got "
+                                 "a polygon of %d vertices" % self.largest)
         with nogil:
             self.me.filter(deref(out))
         return pc

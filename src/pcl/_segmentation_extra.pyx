@@ -33,6 +33,7 @@ from pcl.pxd.compat.segmentation_args cimport (
 cimport pcl.pxd.compat.segmentation_args as sa
 
 from pcl._params cimport positive
+from pcl.pxd.compat.input_checks cimport requirePoints
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport PointCloud_Normal, PointCloud_PointXYZRGBA
 
@@ -322,7 +323,12 @@ cdef class OrganizedConnectedComponentSegmentation:
         if self.comparator is None:
             raise RuntimeError("no comparator: call set_Comparator() first")
         cdef _Comparator c = self.comparator
+        self.set_InputCloud(self.cloud)  # it may have been refilled
         cdef Py_ssize_t n = self.width * self.height
+        if n == 0 or n != self.cloud.size:
+            raise ValueError("the input cloud is not an image: %d x %d with "
+                             "%d points"
+                             % (self.width, self.height, self.cloud.size))
         if c.normals is not None and c.normals.size != n:
             raise ValueError("the comparator's normals (%d) do not match the "
                              "cloud (%d points)" % (c.normals.size, n))
@@ -453,6 +459,8 @@ cdef class LabeledEuclideanClusterExtraction:
         cdef vector[unsigned int] out_labels
         cdef vector[PointIndices] clusters
         cdef cPointCloud[PointXYZ]* cloud = self._input.ptr()
+        requirePoints(cloud[0], b"LabeledEuclideanClusterExtraction", 0,
+                      True)
         with nogil:
             labeledEuclideanClusters(cloud[0], self.labels, self.tolerance,
                                      self.min_size, self.max_size, out_labels,
@@ -615,6 +623,7 @@ cdef class UnaryClassifier:
         if pc.size < self.k:
             raise ValueError("%d points cannot give %d centres"
                              % (pc.size, self.k))
+        requirePoints(pc.ptr()[0], b"UnaryClassifier", 0, True)
 
     def train(self, PointCloud pc not None):
         """``(k, 33)`` float32 FPFH centres of the whole cloud."""
@@ -683,6 +692,7 @@ cdef class UnaryClassifier:
         import numpy as np
         if self.sets == 0:
             raise RuntimeError("set_TrainedFeatures() is required")
+        requirePoints(pc.ptr()[0], b"UnaryClassifier", 0, True)
         cdef vector[int] out
         with nogil:
             unarySegment(pc.thisptr_shared, self.trained, self.sets,

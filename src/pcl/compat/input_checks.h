@@ -18,6 +18,10 @@
 // point is inside, which never ends once a double or an int runs out of
 // digits), and requireInput refuses a feature estimator whose search is
 // not set, or set twice: PCL logs that and returns an empty cloud.
+//
+// Inputs also have to fit each other. requireInput compares the normals
+// an algorithm holds with its points at the moment of the call, since
+// both clouds are shared with Python and can be refilled in between.
 #pragma once
 
 #include <algorithm>
@@ -27,6 +31,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <Eigen/Core>
@@ -84,7 +89,9 @@ void requirePoints(const pcl::PointCloud<PointT>& cloud, const std::string& who,
     }
 }
 
-/// Feature::initCompute() wants exactly one of k and radius.
+/// Feature::initCompute() wants exactly one of k and radius, and hands
+/// its search tree the cloud only when the pointer is a new one: after
+/// the same cloud is refilled it would search the tree of the old points.
 inline void requireSearch(const void*, const std::string&) {}
 template <typename PointInT, typename PointOutT>
 void requireSearch(const pcl::Feature<PointInT, PointOutT>* feature, const std::string& who) {
@@ -101,6 +108,94 @@ void requireSearch(const pcl::Feature<PointInT, PointOutT>* feature, const std::
         throw std::runtime_error(
             who + ": both k and a search radius are set; set one of them to 0");
     }
+    const auto tree = const_cast<pcl::Feature<PointInT, PointOutT>*>(feature)->getSearchMethod();
+    const auto input = feature->getInputCloud();
+    const auto surface = feature->getSearchSurface() ? feature->getSearchSurface() : input;
+    if (tree && surface && !surface->empty() && tree->getInputCloud() == surface) {
+        tree->setInputCloud(surface);
+    }
+}
+
+// The normals an algorithm holds: getInputNormals(), getNormals(), or a
+// null pointer for one that takes none. TrajkovicKeypoint3D's getter is
+// declared void, so it counts as one of the latter.
+template <typename AlgorithmT>
+auto normalsOf(AlgorithmT& algorithm, int) -> decltype(algorithm.getInputNormals()) {
+    return algorithm.getInputNormals();
+}
+template <typename AlgorithmT>
+auto normalsOf(AlgorithmT& algorithm, long)
+    -> std::enable_if_t<!std::is_void<decltype(algorithm.getNormals())>::value,
+                        decltype(algorithm.getNormals())> {
+    return algorithm.getNormals();
+}
+template <typename AlgorithmT>
+std::shared_ptr<const pcl::PointCloud<pcl::Normal>> normalsOf(AlgorithmT&, ...) {
+    return nullptr;
+}
+
+/// The cloud a feature's normals belong to: its search surface when one
+/// was set.
+inline std::size_t surfaceSize(const void*, std::size_t input) { return input; }
+template <typename PointInT, typename PointOutT>
+std::size_t surfaceSize(const pcl::Feature<PointInT, PointOutT>* feature, std::size_t input) {
+    const auto surface = feature->getSearchSurface();
+    return surface ? surface->size() : input;
+}
+
+/// Throw unless the normals an algorithm holds, if any, pair up with its
+/// points. PCL reads them by point index: some classes read past the end
+/// of a shorter cloud, some log an error and return nothing, and some
+/// pair every point with another point's normal.
+template <typename AlgorithmT>
+void requireNormals(const AlgorithmT& algorithm, const std::string& who) {
+    const auto normals = normalsOf(const_cast<AlgorithmT&>(algorithm), 0);
+    const auto cloud = algorithm.getInputCloud();
+    if (!normals || !cloud) {
+        return;
+    }
+    const std::size_t points = surfaceSize(&algorithm, cloud->size());
+    if (normals->size() != points) {
+        throw std::invalid_argument(who + ": needs one normal per point, got " +
+                                    std::to_string(normals->size()) + " normals for " +
+                                    std::to_string(points) + " points");
+    }
+}
+
+/// Throw unless the algorithm's input is still an image: a cloud that
+/// was organized when it was set can have been refilled since.
+template <typename AlgorithmT>
+void requireOrganized(const AlgorithmT& algorithm, const std::string& who) {
+    const auto cloud = algorithm.getInputCloud();
+    if (!cloud) {
+        throw std::runtime_error(who + ": no input cloud; call set_InputCloud() first");
+    }
+    if (cloud->height < 2 || cloud->width < 1 ||
+        cloud->size() != static_cast<std::size_t>(cloud->width) * cloud->height) {
+        throw std::invalid_argument(who + ": needs an organized cloud (height > 1), got " +
+                                    std::to_string(cloud->width) + " x " +
+                                    std::to_string(cloud->height) + " with " +
+                                    std::to_string(cloud->size()) + " points");
+    }
+    requireNormals(algorithm, who);
+}
+
+/// The normals of an organized cloud, in its shape. The classes that
+/// address them by (column, row) go by the normals' own width, and
+/// normals that came from an (n, 4) array are a single row.
+template <typename NormalT, typename PointT>
+std::shared_ptr<pcl::PointCloud<NormalT>> normalsAsImage(const pcl::PointCloud<NormalT>& normals,
+                                                         const pcl::PointCloud<PointT>& cloud,
+                                                         const std::string& who) {
+    if (normals.size() != cloud.size()) {
+        throw std::invalid_argument(who + ": needs one normal per point, got " +
+                                    std::to_string(normals.size()) + " normals for " +
+                                    std::to_string(cloud.size()) + " points");
+    }
+    auto image = std::make_shared<pcl::PointCloud<NormalT>>(normals);
+    image->width = cloud.width;
+    image->height = cloud.height;
+    return image;
 }
 
 /// requirePoints on the cloud an algorithm was given, or throw when it
@@ -117,6 +212,22 @@ void requireInput(const AlgorithmT& algorithm, const std::string& who, std::size
     }
     requirePoints(*cloud, who, minimum, all_finite);
     requireSearch(&algorithm, who);
+    requireNormals(algorithm, who);
+}
+
+/// Limit an algorithm to its finite points, whose indices go to `kept`.
+/// For the classes that hand every point they are given to a kd-tree or
+/// to qhull; their output then has one entry per kept point, or none.
+template <typename AlgorithmT>
+void useFinitePoints(AlgorithmT& algorithm, std::vector<int>& kept) {
+    kept.clear();
+    const auto cloud = algorithm.getInputCloud();
+    for (std::size_t i = 0; i < cloud->size(); ++i) {
+        if (pcl::isFinite((*cloud)[i])) {
+            kept.push_back(static_cast<int>(i));
+        }
+    }
+    algorithm.setIndices(std::make_shared<std::vector<int>>(kept));
 }
 
 /// The box around some points, grown point by point.

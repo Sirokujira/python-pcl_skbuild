@@ -322,7 +322,10 @@ private:
 
 /// The colour image in an rgb24, yuv422 or bayer8 .pclzf file, chosen by
 /// its type field, as interleaved RGB. 0 on success, 1 when the file
-/// cannot be read, 2 when it holds no colour image (a depth16 file).
+/// cannot be read, 2 when it holds no colour image (a depth16 file), 3
+/// for a Bayer image PCL's demosaicing cannot take: it works in blocks
+/// of 2 x 2 with the first and last block handled apart, and writes past
+/// the end of an image that is odd or smaller than 4 along a side.
 inline int readPCLZFImage(const std::string& path, std::vector<std::uint8_t>& rgb,
                           unsigned int& width, unsigned int& height) {
     PCLZFProbe probe;
@@ -336,6 +339,10 @@ inline int readPCLZFImage(const std::string& path, std::vector<std::uint8_t>& rg
         pcl::io::LZFYUV422ImageReader reader;
         ok = reader.read(path, cloud);
     } else if (type.rfind("bayer8", 0) == 0) {
+        if (probe.getWidth() < 4 || probe.getWidth() % 2 || probe.getHeight() < 4 ||
+            probe.getHeight() % 2) {
+            return 3;
+        }
         pcl::io::LZFBayer8ImageReader reader;
         ok = reader.read(path, cloud);
     } else {

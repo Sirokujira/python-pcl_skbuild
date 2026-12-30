@@ -26,6 +26,8 @@ from pcl.pxd.compat.keypoint_args cimport (
     HARRIS_METHOD_LOWE, HARRIS_METHOD_NOBLE, HARRIS_METHOD_TOMASI, OAST_9_16,
     agastDetect, setHarrisMethod)
 
+from pcl.pxd.compat.input_checks cimport (
+    normalsAsImage, requireOrganized, requirePoints)
 from pcl._pointcloud cimport PointCloud
 from pcl.pxd.point_types cimport Normal, PointXYZRGB, PointWithScale
 from pcl.pxd.keypoints.iss_3d cimport ISSKeypoint3D as cISSKeypoint3D
@@ -144,6 +146,8 @@ cdef class ISSKeypoint3D:
     """
 
     cdef cISSKeypoint3D[PointXYZ, PointXYZ, Normal]* me
+    cdef PointCloud cloud
+    cdef PointCloud_Normal normals
 
     def __cinit__(self, PointCloud pc=None):
         self.me = new cISSKeypoint3D[PointXYZ, PointXYZ, Normal]()
@@ -156,6 +160,7 @@ cdef class ISSKeypoint3D:
 
     def set_InputCloud(self, PointCloud pc not None):
         self.me.setInputCloud(pc.thisptr_shared)
+        self.cloud = pc
 
     def set_SalientRadius(self, double radius):
         if not radius > 0:
@@ -184,6 +189,7 @@ cdef class ISSKeypoint3D:
 
     def set_Normals(self, PointCloud_Normal normals not None):
         self.me.setNormals(normals.thisptr_shared)
+        self.normals = normals
 
     def set_AngleThreshold(self, float angle):
         self.me.setAngleThreshold(angle)
@@ -195,6 +201,11 @@ cdef class ISSKeypoint3D:
         """Return the keypoints as a :class:`PointCloud`."""
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        if self.cloud is not None and self.normals is not None and \
+                self.cloud.size != self.normals.size:
+            raise ValueError("ISSKeypoint3D: needs one normal per point, got %d normals "
+                             "for %d points"
+                             % (self.normals.size, self.cloud.size))
         with nogil:
             self.me.compute(deref(out))
         return pc
@@ -284,6 +295,8 @@ cdef class SUSANKeypoint:
     """
 
     cdef cSUSANKeypointRGB* me
+    cdef PointCloud_PointXYZRGB cloud
+    cdef PointCloud_Normal normals
 
     def __cinit__(self, PointCloud_PointXYZRGB pc=None):
         self.me = new cSUSANKeypointRGB()
@@ -296,6 +309,7 @@ cdef class SUSANKeypoint:
 
     def set_InputCloud(self, PointCloud_PointXYZRGB pc not None):
         self.me.setInputCloud(pc.thisptr_shared)
+        self.cloud = pc
 
     def set_Radius(self, float radius):
         if not radius > 0:
@@ -313,6 +327,7 @@ cdef class SUSANKeypoint:
 
     def set_Normals(self, PointCloud_Normal normals not None):
         self.me.setNormals(normals.thisptr_shared)
+        self.normals = normals
 
     def set_NumberOfThreads(self, unsigned int threads):
         self.me.setNumberOfThreads(threads)
@@ -327,6 +342,11 @@ cdef class SUSANKeypoint:
         """Return the keypoints as a :class:`PointCloud`."""
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        if self.cloud is not None and self.normals is not None and \
+                self.cloud.size != self.normals.size:
+            raise ValueError("SUSANKeypoint: needs one normal per point, got %d normals "
+                             "for %d points"
+                             % (self.normals.size, self.cloud.size))
         with nogil:
             self.me.compute(deref(out))
         return pc
@@ -442,6 +462,7 @@ cdef class HarrisKeypoint2D:
         if not self.has_input:
             raise RuntimeError("set_InputCloud(...) is required first")
         cdef cPointCloud[PointXYZI] out
+        requireOrganized(deref(self.me), b"HarrisKeypoint2D")
         with nogil:
             self.me.compute(out)
         return _xyzi_rows(out)
@@ -505,6 +526,7 @@ cdef class TrajkovicKeypoint2D:
         if not self.has_input:
             raise RuntimeError("set_InputCloud(...) is required first")
         cdef cPointCloud[PointXYZI] out
+        requireOrganized(deref(self.me), b"TrajkovicKeypoint2D")
         with nogil:
             self.me.compute(out)
         return _xyzi_rows(out)
@@ -518,6 +540,8 @@ cdef class TrajkovicKeypoint3D:
     """
 
     cdef cTrajkovicKeypoint3D[PointXYZ, PointXYZI]* me
+    cdef PointCloud cloud
+    cdef PointCloud_Normal normals
     cdef Py_ssize_t n_input
     cdef bint has_normals
 
@@ -538,12 +562,14 @@ cdef class TrajkovicKeypoint3D:
                              "(height > 1)")
         self.me.setInputCloud(pc.thisptr_shared)
         self.n_input = pc.size
+        self.cloud = pc
 
     def set_Normals(self, PointCloud_Normal normals not None):
         if self.n_input >= 0 and normals.size != self.n_input:
             raise ValueError("normals must match the cloud point for point")
         self.me.setNormals(normals.thisptr_shared)
         self.has_normals = True
+        self.normals = normals
 
     def set_Method(self, int method):
         if method not in (FOUR_CORNERS, EIGHT_CORNERS):
@@ -579,6 +605,10 @@ cdef class TrajkovicKeypoint3D:
         if not self.has_normals:
             raise RuntimeError("set_Normals(...) is required first")
         cdef cPointCloud[PointXYZI] out
+        requireOrganized(deref(self.me), b"TrajkovicKeypoint3D")
+        self.me.setNormals(normalsAsImage(
+            deref(self.normals.ptr()), deref(self.cloud.ptr()),
+            b"TrajkovicKeypoint3D"))
         with nogil:
             self.me.compute(out)
         return _xyzi_rows(out)
@@ -672,6 +702,7 @@ cdef class AgastKeypoint2D:
                              % (self.me.getThreshold(),
                                 self.me.getMaxDataValue()))
         cdef cPointCloud[PointUV] out
+        requireOrganized(deref(self.me), b"AgastKeypoint2D")
         with nogil:
             agastDetect(deref(self.me), self.kind, out)
         cdef Py_ssize_t n = <Py_ssize_t> out.size()
@@ -738,6 +769,7 @@ cdef class BriskKeypoint2D:
         if not self.has_input:
             raise RuntimeError("set_InputCloud(...) is required first")
         cdef cPointCloud[PointWithScale] out
+        requireOrganized(deref(self.me), b"BriskKeypoint2D")
         with nogil:
             self.me.compute(out)
         return _scale_rows(out)
@@ -757,6 +789,7 @@ cdef class BRISK2DEstimation:
     """
 
     cdef cBRISK2DEstimation[PointXYZRGBA, BRISKSignature512, PointWithScale]* me
+    cdef PointCloud_PointXYZRGBA cloud
     cdef bint has_input
 
     def __cinit__(self, PointCloud_PointXYZRGBA pc=None):
@@ -774,6 +807,7 @@ cdef class BRISK2DEstimation:
         _organized_rgba(pc, "BRISK2DEstimation")
         self.me.setInputCloud(pc.thisptr_shared)
         self.has_input = True
+        self.cloud = pc
 
     def set_RotationInvariance(self, bint enable):
         self.me.setRotationInvariance(enable)
@@ -785,10 +819,13 @@ cdef class BRISK2DEstimation:
         import numpy as np
         if not self.has_input:
             raise RuntimeError("set_InputCloud(...) is required first")
+        _organized_rgba(self.cloud, "BRISK2DEstimation")
         arr = np.ascontiguousarray(keypoints, dtype=np.float32)
         if arr.ndim != 2 or arr.shape[1] != 7:
             raise ValueError("keypoints must be the (n, 7) array "
                              "BriskKeypoint2D.compute() returns")
+        if not np.isfinite(arr).all() or np.abs(arr).max(initial=0) > 1e6:
+            raise ValueError("keypoints must be finite pixel positions")
         cdef shared_ptr[cPointCloud[PointWithScale]] kp
         kp.reset(new cPointCloud[PointWithScale]())
         cdef float[:, ::1] view = arr
@@ -832,11 +869,13 @@ cdef class SmoothedSurfacesKeypoint:
     cdef Py_ssize_t n_input
     cdef bint has_normals
     cdef int n_smoothed
+    cdef list pairs  # (cloud, normals): the input's first
 
     def __cinit__(self, PointCloud pc=None, PointCloud_Normal normals=None,
                   float scale=0.0):
         self.me = new cSmoothedSurfacesKeypoint[PointXYZ, Normal]()
         self.n_input = -1
+        self.pairs = [[None, None]]
         self.has_normals = False
         self.n_smoothed = 0
         if pc is not None:
@@ -853,12 +892,14 @@ cdef class SmoothedSurfacesKeypoint:
     def set_InputCloud(self, PointCloud pc not None):
         self.me.setInputCloud(pc.thisptr_shared)
         self.n_input = pc.size
+        self.pairs[0][0] = pc
 
     def set_InputNormals(self, PointCloud_Normal normals not None):
         if self.n_input >= 0 and normals.size != self.n_input:
             raise ValueError("normals must match the input cloud")
         self.me.setInputNormals(normals.thisptr_shared)
         self.has_normals = True
+        self.pairs[0][1] = normals
 
     def set_InputScale(self, float scale):
         if not scale > 0:
@@ -884,10 +925,12 @@ cdef class SmoothedSurfacesKeypoint:
         addSmoothedCloud(deref(self.me), pc.thisptr_shared,
                          normals.thisptr_shared, scale)
         self.n_smoothed += 1
+        self.pairs.append((pc, normals))
 
     def reset_Clouds(self):
         self.me.resetClouds()
         self.n_smoothed = 0
+        del self.pairs[1:]
 
     def compute(self):
         """Return the keypoints as a :class:`PointCloud`."""
@@ -898,6 +941,15 @@ cdef class SmoothedSurfacesKeypoint:
         if self.n_smoothed == 0:
             raise RuntimeError("add_SmoothedPointCloud(...) at least once "
                                "first")
+        cdef PointCloud points
+        cdef Py_ssize_t n = self.pairs[0][0].size
+        for points, normals in self.pairs:
+            if points.size != n or normals.size != n:
+                raise ValueError("every cloud needs the input's %d points and "
+                                 "as many normals, got %d and %d"
+                                 % (n, points.size, normals.size))
+            requirePoints(deref(points.ptr()), b"SmoothedSurfacesKeypoint", 0,
+                          True)
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
         with nogil:

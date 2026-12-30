@@ -16,6 +16,7 @@
 // image as a flat float buffer, and the keypoints as indices.
 #pragma once
 
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -39,6 +40,23 @@ using RangeImagePtr = std::shared_ptr<pcl::RangeImage>;
 const int RANGE_IMAGE_CAMERA_FRAME = pcl::RangeImage::CAMERA_FRAME;
 const int RANGE_IMAGE_LASER_FRAME = pcl::RangeImage::LASER_FRAME;
 
+/// The cloud without the points at the sensor (the origin), which have
+/// no direction. Scanners report a missing return as (0, 0, 0). PCL's
+/// RangeImage puts them all at pixel (0, 0), so the image is no longer
+/// cropped to the scene; RangeImageSpherical lacks even that test and
+/// indexes its asin table with NaN (1.11 through master).
+inline Cloud withoutOrigin(const Cloud& cloud) {
+    Cloud out;
+    out.reserve(cloud.size());
+    for (const auto& p : cloud) {
+        if (!(p.getVector3fMap().norm() < std::numeric_limits<float>::epsilon())) {
+            out.push_back(p);
+        }
+    }
+    out.is_dense = cloud.is_dense;
+    return out;
+}
+
 /// Angles are radians. The sensor sits at the origin looking along the
 /// coordinate frame's axis, which is what every PCL example does and the
 /// only pose an Eigen-free signature can offer.
@@ -52,7 +70,7 @@ inline RangeImagePtr makeRangeImage(const Cloud& cloud,
                                     int border_size) {
     RangeImagePtr image(new pcl::RangeImage());
     image->createFromPointCloud(
-        cloud, angular_resolution, max_angle_width, max_angle_height,
+        withoutOrigin(cloud), angular_resolution, max_angle_width, max_angle_height,
         Eigen::Affine3f::Identity(),
         static_cast<pcl::RangeImage::CoordinateFrame>(coordinate_frame),
         noise_level, min_range, border_size);
@@ -189,7 +207,7 @@ inline RangeImagePtr makeRangeImageSpherical(const Cloud& cloud,
     std::shared_ptr<pcl::RangeImageSpherical> image(
         new pcl::RangeImageSpherical());
     image->createFromPointCloud(
-        cloud, angular_resolution, max_angle_width, max_angle_height,
+        withoutOrigin(cloud), angular_resolution, max_angle_width, max_angle_height,
         Eigen::Affine3f::Identity(),
         static_cast<pcl::RangeImage::CoordinateFrame>(coordinate_frame),
         noise_level, min_range, border_size);
