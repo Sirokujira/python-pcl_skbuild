@@ -747,6 +747,10 @@ cdef class FPCSInitialAlignment:
     as a fraction of the mean point spacing), `set_ApproxOverlap` the
     expected overlap fraction (0..1). `align(source, target)` returns
     ``(converged, transform, estimate, fitness)``.
+
+    PCL seeds its search with the time and stops at the first match that
+    scores below `set_ScoreThreshold` (by default 1 - overlap), so two
+    runs can differ; lower the threshold for a closer match.
     """
 
     cdef cFPCSInitialAlignment[PointXYZ, PointXYZ]* me
