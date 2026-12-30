@@ -584,6 +584,36 @@ throws. GlobalHypothesesVerification queried a kd-tree of the scene
 before its normal-less points were dropped unless clutter detection was
 on; `hv_go_fixed.h` rebuilds it.
 
+The paired inputs (`requireInput`, `tests/test_paired_inputs.py`). A
+third sweep replaced every object and array the test suite passes (None,
+empty, one, half or twice as long, one NaN) and, separately, refilled
+each cloud after it had been handed over: 152 calls ended the process.
+The checks therefore belong at the CALL, not in the setter -- clouds are
+shared, so what a setter saw proves nothing later. `requireInput` finds
+an algorithm's normals through `getInputNormals()` / `getNormals()` and
+compares their count with its search surface; a class without such a
+getter (spin images, ISS, SUSAN, Trajkovic 3-D, whose getter is declared
+`void`) keeps the two clouds in the wrapper and compares them there, or
+the mismatch passes unnoticed. `requireOrganized` is the same for image
+algorithms.
+
+What that found in PCL, each reproduced in plain C++ against 1.14 and
+the same in the 1.11.0 and master sources: `Feature::initCompute` hands
+its search tree the surface only when the POINTER changed, so a refilled
+cloud is searched with the tree of the old points (`requireInput` sets
+it again). `FPFHEstimation` computes an SPFH for every index, NaN ones
+included, and the kd-tree asserts; `useFinitePoints` limits it to the
+finite points and the wrapper puts the rows back. `ConvexHull` hands NaN
+to qhull. `OrganizedEdgeFromNormals` and `TrajkovicKeypoint3D` address
+normals by the normals' OWN width, so a flat array of the right length
+still segfaults; `normalsAsImage` gives them the cloud's shape.
+`RangeImageSpherical::getImagePoint` divides by the range without the
+base class's zero test, so one (0, 0, 0) point segfaults. `GrabCut`'s
+weights are NaN on a single colour (beta = 1 / 0) or for two coincident
+points, and its graph asserts. The demosaicing in `debayer.cpp` handles
+the first and last 2 x 2 block apart, so an odd side or one below 4
+writes past the image.
+
 Not every quirk is worth absorbing, though. PCL's octree treats the FIRST
 point of a cloud specially: `voxelSearch` can miss it, and
 `getPointIndicesFromNewVoxels` reports index 0 as new even for an

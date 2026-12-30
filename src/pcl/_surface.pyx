@@ -33,7 +33,8 @@ from pcl.pxd.compat.mesh_args cimport (
     loadMesh,
     saveMesh)
 
-from pcl.pxd.compat.input_checks cimport requireInput, requirePoints
+from pcl.pxd.compat.input_checks cimport (
+    requireInput, requirePoints, useFinitePoints)
 from pcl._params cimport finite, positive
 from pcl._pointcloud cimport PointCloud, wrap_cloud
 from pcl._pointtypes cimport (
@@ -298,7 +299,11 @@ cdef class ConvexHull:
         cdef PointCloud result = PointCloud()
         cdef cPointCloud[PointXYZ]* out = result.ptr()
         cdef cConvexHull[PointXYZ]* hull = self.me
+        cdef vector[int] kept
         requireInput(deref(self.me), b"ConvexHull", 0, False)
+        useFinitePoints(deref(self.me), kept)  # qhull takes NaN as a value
+        if kept.empty():
+            return result
         with nogil:
             hull.reconstruct(deref(out))
         return result
@@ -310,7 +315,11 @@ cdef class ConvexHull:
         cdef cPointCloud[PointXYZ]* out = result.ptr()
         cdef cConvexHull[PointXYZ]* hull = self.me
         cdef vector[Vertices] polygons
+        cdef vector[int] kept
         requireInput(deref(self.me), b"ConvexHull", 0, False)
+        useFinitePoints(deref(self.me), kept)  # qhull takes NaN as a value
+        if kept.empty():
+            return result, []
         with nogil:
             hull.reconstruct(deref(out), polygons)
         return result, _polygon_list(polygons)

@@ -344,6 +344,9 @@ cdef class ObjRecRANSAC:
         cdef cbool ok
         cdef cPointCloud[PointXYZ]* p = points.ptr()
         cdef cPointCloud[Normal]* n = normals.ptr()
+        # The angles between them become hash table cells.
+        requirePoints(deref(p), b"add_Model points", 1, True)
+        requirePoints(deref(n), b"add_Model normals", 1, True)
         with nogil:
             ok = self.me.addModel(deref(p), deref(n), cname)
         if not ok:

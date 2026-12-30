@@ -692,6 +692,9 @@ cdef class PointCloud_PointXYZRGBA:
                               rgba.shape[1]))
         cdef Py_ssize_t height = xyz.shape[0]
         cdef Py_ssize_t width = xyz.shape[1]
+        if width * height == 0:
+            raise ValueError("an image of %d x %d has no points"
+                             % (width, height))
         cdef cPointCloud[PointXYZRGBA]* c = self.ptr()
         c.resize(<size_t> (width * height))
         c.width = <unsigned int> width

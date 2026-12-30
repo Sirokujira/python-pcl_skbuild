@@ -88,9 +88,11 @@ cdef object _instances(vector[float]& transforms, vector[int]& counts,
     return result
 
 
-cdef _split_pairs(correspondences, vector[int]& model_indices,
-                  vector[int]& scene_indices, vector[float]& distances):
-    """Take (model, scene) or (model, scene, distance) tuples apart."""
+cdef _split_pairs(correspondences, Py_ssize_t n_model, Py_ssize_t n_scene,
+                  vector[int]& model_indices, vector[int]& scene_indices,
+                  vector[float]& distances):
+    """Take (model, scene) or (model, scene, distance) tuples apart. PCL
+    reads the clouds at these indices unchecked."""
     for entry in correspondences:
         if len(entry) == 2:
             model_index, scene_index = entry
@@ -101,6 +103,11 @@ cdef _split_pairs(correspondences, vector[int]& model_indices,
             raise ValueError(
                 "each correspondence must be (model_index, scene_index) or "
                 "(model_index, scene_index, distance), got %r" % (entry,))
+        if not (0 <= model_index < n_model and 0 <= scene_index < n_scene):
+            raise IndexError(
+                "correspondence (%s, %s) is outside the model (%d points) or "
+                "the scene (%d points)"
+                % (model_index, scene_index, n_model, n_scene))
         model_indices.push_back(<int> model_index)
         scene_indices.push_back(<int> scene_index)
         distances.push_back(<float> distance)
@@ -181,7 +188,8 @@ cdef class GeometricConsistencyGrouping(_CorrespondenceGrouping):
         cdef vector[int] model_indices
         cdef vector[int] scene_indices
         cdef vector[float] distances
-        _split_pairs(correspondences, model_indices, scene_indices, distances)
+        _split_pairs(correspondences, self.model.size, self.scene.size,
+                     model_indices, scene_indices, distances)
 
         cdef vector[float] transforms
         cdef vector[int] counts
@@ -267,7 +275,8 @@ cdef class Hough3DGrouping(_CorrespondenceGrouping):
         cdef vector[int] model_indices
         cdef vector[int] scene_indices
         cdef vector[float] distances
-        _split_pairs(correspondences, model_indices, scene_indices, distances)
+        _split_pairs(correspondences, self.model.size, self.scene.size,
+                     model_indices, scene_indices, distances)
 
         cdef vector[float] transforms
         cdef vector[int] counts
@@ -276,8 +285,8 @@ cdef class Hough3DGrouping(_CorrespondenceGrouping):
         cdef bint find_holes = self.find_holes
         cdef double bin_size = self.bin_size
         cdef double threshold = self.threshold
-        requirePoints(deref(self.model.ptr()), b"Hough3DGrouping model", 0, True)
-        requirePoints(deref(self.scene.ptr()), b"Hough3DGrouping scene", 0, True)
+        requirePoints(deref(self.model.ptr()), b"Hough3DGrouping model", 1, True)
+        requirePoints(deref(self.scene.ptr()), b"Hough3DGrouping scene", 1, True)
         with nogil:
             hough3DGrouping(
                 self.model.thisptr_shared, self.scene.thisptr_shared,

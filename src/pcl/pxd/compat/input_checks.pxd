@@ -4,6 +4,7 @@
 # distutils: language = c++
 
 from libcpp cimport bool
+from libcpp.memory cimport shared_ptr
 from libcpp.string cimport string
 from libcpp.vector cimport vector
 from pcl.pxd.point_cloud cimport PointCloud
@@ -16,6 +17,14 @@ cdef extern from "pcl/compat/input_checks.h" namespace "pclcompat" nogil:
     void requirePoints[PointT](const PointCloud[PointT]& cloud, const string& who, size_t minimum, bool all_finite) except +
 
     void requireInput[AlgorithmT](const AlgorithmT& algorithm, const string& who, size_t minimum, bool all_finite) except +
+
+    void requireNormals[AlgorithmT](const AlgorithmT& algorithm, const string& who) except +
+
+    void requireOrganized[AlgorithmT](const AlgorithmT& algorithm, const string& who) except +
+
+    shared_ptr[PointCloud[NormalT]] normalsAsImage[NormalT, PointT](const PointCloud[NormalT]& normals, const PointCloud[PointT]& cloud, const string& who) except +
+
+    void useFinitePoints[AlgorithmT](AlgorithmT& algorithm, vector[int]& kept) except +
 
     void requireGrid[PointT](const PointCloud[PointT]& cloud, double cell, double most, const string& who) except +
 

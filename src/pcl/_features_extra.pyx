@@ -72,7 +72,8 @@ from pcl.pxd.compat.feature_types cimport (
     multiscaleInterestRegions, pairFeatures, persistentFPFH)
 cimport pcl.pxd.compat.feature_types as ft
 
-from pcl.pxd.compat.input_checks cimport requireGrid, requireInput
+from pcl.pxd.compat.input_checks cimport (
+    normalsAsImage, requireGrid, requireInput, requireOrganized)
 from pcl._params cimport finite, positive
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
@@ -1420,6 +1421,8 @@ cdef class OrganizedEdgeFromNormals:
 
     cdef cOrganizedEdgeFromNormals[PointXYZ, Normal, Label]* me
     cdef Py_ssize_t n_input
+    cdef PointCloud cloud
+    cdef PointCloud_Normal normals
     cdef bint has_normals
 
     def __cinit__(self, PointCloud pc=None):
@@ -1437,9 +1440,10 @@ cdef class OrganizedEdgeFromNormals:
         _organized_or_raise(pc.ptr().height, "OrganizedEdgeFromNormals")
         self.me.setInputCloud(pc.thisptr_shared)
         self.n_input = pc.size
+        self.cloud = pc
 
     def set_InputNormals(self, PointCloud_Normal normals not None):
-        self.me.setInputNormals(normals.thisptr_shared)
+        self.normals = normals
         self.has_normals = True
 
     def set_DepthDisconThreshold(self, float threshold):
@@ -1465,7 +1469,10 @@ cdef class OrganizedEdgeFromNormals:
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[Label] labels
         cdef vector[PointIndices] indices
-        requireInput(deref(self.me), b"OrganizedEdgeFromNormals", 0, False)
+        self.me.setInputNormals(normalsAsImage(
+            deref(self.normals.ptr()), deref(self.cloud.ptr()),
+            b"OrganizedEdgeFromNormals"))
+        requireOrganized(deref(self.me), b"OrganizedEdgeFromNormals")
         with nogil:
             self.me.compute(labels, indices)
         return _edge_result(labels, indices)
@@ -1544,6 +1551,8 @@ cdef class OrganizedEdgeFromRGBNormals:
 
     cdef cOrganizedEdgeFromRGBNormals[PointXYZRGBA, Normal, Label]* me
     cdef bint has_input
+    cdef PointCloud_PointXYZRGBA cloud
+    cdef PointCloud_Normal normals
     cdef bint has_normals
 
     def __cinit__(self, PointCloud_PointXYZRGBA pc=None):
@@ -1562,9 +1571,10 @@ cdef class OrganizedEdgeFromRGBNormals:
         _organized_or_raise(pc.ptr().height, "OrganizedEdgeFromRGBNormals")
         self.me.setInputCloud(pc.thisptr_shared)
         self.has_input = True
+        self.cloud = pc
 
     def set_InputNormals(self, PointCloud_Normal normals not None):
-        self.me.setInputNormals(normals.thisptr_shared)
+        self.normals = normals
         self.has_normals = True
 
     def set_DepthDisconThreshold(self, float threshold):
@@ -1596,7 +1606,10 @@ cdef class OrganizedEdgeFromRGBNormals:
         _need(self.has_normals, "set_InputNormals(...) is required first")
         cdef cPointCloud[Label] labels
         cdef vector[PointIndices] indices
-        requireInput(deref(self.me), b"OrganizedEdgeFromRGBNormals", 0, False)
+        self.me.setInputNormals(normalsAsImage(
+            deref(self.normals.ptr()), deref(self.cloud.ptr()),
+            b"OrganizedEdgeFromRGBNormals"))
+        requireOrganized(deref(self.me), b"OrganizedEdgeFromRGBNormals")
         with nogil:
             self.me.compute(labels, indices)
         return _edge_result(labels, indices)
@@ -1619,6 +1632,7 @@ cdef class GFPFHEstimation:
     cdef cGFPFHEstimation[PointXYZL, PointXYZL, GFPFHSignature16]* me
     cdef shared_ptr[cPointCloud[PointXYZL]] cloud
     cdef bint has_input
+    cdef long long largest  # label
 
     def __cinit__(self):
         self.me = new cGFPFHEstimation[PointXYZL, PointXYZL,
@@ -1651,6 +1665,7 @@ cdef class GFPFHEstimation:
             self.cloud.get().push_back(p)
         self.me.setInputCloud(self.cloud)
         self.me.setInputLabels(self.cloud)
+        self.largest = arr.max() if pc.size else 0
         self.has_input = True
 
     def set_OctreeLeafSize(self, double size):
@@ -1675,6 +1690,11 @@ cdef class GFPFHEstimation:
         import numpy as np
         _need(self.has_input, "set_InputCloud(cloud, labels) is required first")
         cdef cPointCloud[GFPFHSignature16] out
+        # PCL indexes a table of this many classes by the label.
+        if self.largest > self.me.getNumberOfClasses():
+            raise ValueError("label %d is above the number of classes (%d); "
+                             "see set_NumberOfClasses()"
+                             % (self.largest, self.me.getNumberOfClasses()))
         # an octree of this leaf is walked cell by cell
         requireGrid(deref(self.cloud), self.me.getOctreeLeafSize(), 1 << 20,
                     b"GFPFHEstimation")
@@ -1708,12 +1728,15 @@ cdef class ROPSEstimation:
     """
 
     cdef cROPSEstimation[PointXYZ, Histogram135]* me
+    cdef PointCloud cloud
     cdef Py_ssize_t n_input
+    cdef Py_ssize_t highest  # vertex index
     cdef bint has_support
 
     def __cinit__(self, PointCloud pc=None, triangles=None):
         self.me = new cROPSEstimation[PointXYZ, Histogram135]()
         self.n_input = -1
+        self.highest = -1
         self.has_support = False
         if pc is not None:
             self.set_InputCloud(pc)
@@ -1726,12 +1749,14 @@ cdef class ROPSEstimation:
 
     def set_InputCloud(self, PointCloud pc not None):
         self.me.setInputCloud(pc.thisptr_shared)
+        self.cloud = pc
         self.n_input = pc.size
 
     def set_Triangles(self, triangles):
         """Index triples into the input cloud."""
         cdef vector[Vertices] polygons
         cdef Vertices v
+        cdef Py_ssize_t highest = -1
         for triangle in triangles:
             if len(triangle) != 3:
                 raise ValueError("ROPS takes triangles, got a polygon of %d"
@@ -1742,8 +1767,10 @@ cdef class ROPSEstimation:
                     raise IndexError("triangle index %d is outside the cloud"
                                      % index)
                 v.vertices.push_back(<uint32_t> index)
+                highest = max(highest, index)
             polygons.push_back(v)
         self.me.setTriangles(polygons)
+        self.highest = highest
 
     def set_SupportRadius(self, float radius):
         """Radius of the local surface each descriptor covers."""
@@ -1772,6 +1799,10 @@ cdef class ROPSEstimation:
         a ``(k, 135)`` float32 array."""
         _need(self.n_input >= 0, "set_InputCloud(...) is required first")
         _need(self.has_support, "set_SupportRadius(...) is required first")
+        self.n_input = self.cloud.size  # it may have been refilled
+        if self.highest >= self.n_input:
+            raise IndexError("triangle index %d is outside the cloud of %d "
+                             "points" % (self.highest, self.n_input))
         cdef shared_ptr[vector[int]] chosen
         if indices is not None:
             chosen.reset(new vector[int]())
@@ -1817,8 +1848,8 @@ cdef class NormalBasedSignatureEstimation:
     """
 
     cdef NormalSignature* me
+    cdef PointCloud cloud
     cdef Py_ssize_t n_input
-    cdef Py_ssize_t n_normals
     cdef bint has_normals
     cdef bint has_radius
     cdef bint has_scale
@@ -1840,6 +1871,7 @@ cdef class NormalBasedSignatureEstimation:
 
     def set_InputCloud(self, PointCloud pc not None):
         self.me.setInputCloud(pc.thisptr_shared)
+        self.cloud = pc
         self.n_input = pc.size
 
     def set_InputNormals(self, PointCloud_Normal normals not None):
@@ -1847,7 +1879,6 @@ cdef class NormalBasedSignatureEstimation:
             _check_normals(self.n_input, normals)
         self.me.setInputNormals(normals.thisptr_shared)
         self.has_normals = True
-        self.n_normals = normals.size
 
     def set_RadiusSearch(self, double radius):
         """Neighbourhood whose normals are averaged at each sample."""
@@ -1886,10 +1917,8 @@ cdef class NormalBasedSignatureEstimation:
         _need(self.has_normals, "set_InputNormals(...) is required first")
         _need(self.has_radius, "set_RadiusSearch(...) is required first")
         _need(self.has_scale, "set_Scale(...) is required first")
-        if self.n_normals != self.n_input:
-            raise ValueError(
-                "normals must match the cloud: %d points, %d normals"
-                % (self.n_input, self.n_normals))
+        self.n_input = self.cloud.size  # it may have been refilled
+        requireInput(deref(self.me), b"NormalBasedSignatureEstimation", 0, True)
         if indices is None:
             idx = np.arange(self.n_input)
         else:

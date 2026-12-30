@@ -69,7 +69,8 @@ from pcl.pxd.compat.sac_models cimport SAC_MODEL_ELLIPSE3D
 from pcl.pxd.compat.segmentation_args cimport (
     INVALID_LABEL, multiPlaneSegmentAndRefine)
 
-from pcl.pxd.compat.input_checks cimport requireGrid, requireInput
+from pcl.pxd.compat.input_checks cimport (
+    requireGrid, requireInput, requireOrganized)
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointXYZRGB, wrap_xyzrgb_cloud)
@@ -579,6 +580,7 @@ cdef class RegionGrowing:
                 "RegionGrowing needs normals: call set_InputNormals() with "
                 "the cloud NormalEstimation.compute_cloud() returns")
         cdef vector[PointIndices] clusters
+        requireInput(deref(self.me), b"RegionGrowing", 0, False)
         with nogil:
             self.me.extract(clusters)
         return _clusters_to_lists(clusters)
@@ -597,6 +599,7 @@ cdef class RegionGrowing:
                 "RegionGrowing needs normals: call set_InputNormals() with "
                 "the cloud NormalEstimation.compute_cloud() returns")
         cdef PointIndices cluster
+        requireInput(deref(self.me), b"RegionGrowing", 0, False)
         with nogil:
             self.me.getSegmentFromPoint(index, cluster)
         cdef list result = []
@@ -1120,6 +1123,7 @@ cdef class OrganizedMultiPlaneSegmentation:
             raise RuntimeError(
                 "set_InputNormals() is required: use "
                 "IntegralImageNormalEstimation.compute_cloud()")
+        requireOrganized(deref(self.me), b"OrganizedMultiPlaneSegmentation")
         cdef vector[ModelCoefficients] coefficients
         cdef vector[PointIndices] inliers
         with nogil:
@@ -1165,6 +1169,7 @@ cdef class OrganizedMultiPlaneSegmentation:
             raise RuntimeError(
                 "set_InputNormals() is required: use "
                 "IntegralImageNormalEstimation.compute_cloud()")
+        requireOrganized(deref(self.me), b"OrganizedMultiPlaneSegmentation")
         cdef vector[ModelCoefficients] coefficients
         cdef vector[PointIndices] inliers
         cdef vector[unsigned int] labels

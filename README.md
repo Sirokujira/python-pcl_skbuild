@@ -246,6 +246,23 @@ depends on the data, at the call. Three to know about:
 
 A value that is merely slow -- two billion iterations -- is accepted.
 
+### Inputs that do not fit each other
+
+Normals of another length than the cloud, indices outside it, polygons
+pointing past the hull's vertices: PCL reads out of bounds, or logs and
+returns nothing. These raise `ValueError` or `IndexError`. Good to know:
+
+- Clouds are shared with PCL, not copied, so refilling one after
+  `set_InputCloud` changes the algorithm's input. The checks run at the
+  call, on what the clouds hold then. A sample consensus model is built
+  on its points and has to be built again.
+- `FPFHEstimation` gives a NaN point a NaN row, and `ConvexHull`,
+  `BilateralFilter` and `OrganizedNeighbor` queries leave NaN points out.
+- Normals for the organized classes may be a plain `(n, 4)` array in
+  raster order.
+- `RangeImage` and `RangeImageSpherical` ignore points at the sensor:
+  scanners report a missing return as (0, 0, 0).
+
 ### Wrapped so far
 
 | area | classes |

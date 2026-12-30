@@ -42,10 +42,12 @@
 #include <memory>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <pcl/ModelCoefficients.h>
 #include <pcl/PointIndices.h>
+#include <pcl/kdtree/kdtree_flann.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl/segmentation/comparator.h>
@@ -62,6 +64,8 @@
 #include <pcl/segmentation/random_walker.h>
 #include <pcl/segmentation/rgb_plane_coefficient_comparator.h>
 #include <pcl/segmentation/unary_classifier.h>
+
+#include "pcl/compat/input_checks.h"
 
 namespace pclcompat {
 
@@ -377,6 +381,57 @@ inline void labeledEuclideanClusters(
 
 // --- GrabCut ---------------------------------------------------------------
 
+/// Throw when PCL's edge weights would be NaN, which its graph asserts
+/// on. A weight is exp(-beta d_colour) / d, beta dividing by the mean
+/// colour distance between neighbours: 0 / 0 for two coincident points
+/// of different colour, infinity * 0 where neighbours never differ. On
+/// an organized cloud d is the pixel distance.
+inline void requireGrabCutEdges(const pcl::PointCloud<pcl::PointXYZRGBA>& cloud,
+                                int neighbours) {
+    using Point = pcl::PointXYZRGBA;
+    const auto differ = [](const Point& a, const Point& b) {
+        return a.r != b.r || a.g != b.g || a.b != b.b;
+    };
+    bool varied = false;
+    if (cloud.height > 1) {
+        for (const auto& p : cloud) {
+            varied = varied || differ(p, cloud[0]);
+        }
+    } else {
+        pcl::PointCloud<Point>::Ptr finite(new pcl::PointCloud<Point>());
+        std::vector<int> kept;
+        keepFinite(cloud, *finite, kept);
+        if (!finite->empty()) {
+            pcl::KdTreeFLANN<Point> tree;
+            tree.setInputCloud(finite);
+            std::vector<int> found;
+            std::vector<float> distances;
+            const int k = std::max(neighbours, 2);
+            for (std::size_t i = 0; i < finite->size(); ++i) {
+                const int n = tree.nearestKSearch((*finite)[i], k, found, distances);
+                for (int j = 0; j < n; ++j) {
+                    if (static_cast<std::size_t>(found[j]) == i) {
+                        continue;
+                    }
+                    if (!(distances[j] > 0.0f)) {
+                        throw std::invalid_argument(
+                            "GrabCut: points " + std::to_string(kept[i]) + " and " +
+                            std::to_string(kept[found[j]]) +
+                            " coincide; an unorganized cloud needs distinct points");
+                    }
+                    varied = varied || (j < neighbours && differ((*finite)[i],
+                                                                 (*finite)[found[j]]));
+                }
+            }
+        }
+    }
+    if (!varied) {
+        throw std::invalid_argument(
+            "GrabCut: neighbouring points all have the same colour, so there is nothing "
+            "to cut along");
+    }
+}
+
 /// `region` holds the indices that MAY be foreground (GrabCut's
 /// rectangle); everything else is fixed as background. Returns the
 /// foreground indices.
@@ -384,6 +439,7 @@ inline void grabCut(
     const std::shared_ptr<pcl::PointCloud<pcl::PointXYZRGBA>>& cloud,
     const std::vector<int>& region, unsigned int k, float lambda,
     int neighbours, std::vector<int>& foreground) {
+    requireGrabCutEdges(*cloud, neighbours);
     pcl::GrabCut<pcl::PointXYZRGBA> grabcut(k, lambda);
     grabcut.setInputCloud(cloud);
     grabcut.setNumberOfNeighbours(neighbours);

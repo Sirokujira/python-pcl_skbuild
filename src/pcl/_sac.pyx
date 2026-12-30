@@ -36,6 +36,7 @@ cimport pcl.pxd.sample_consensus.model_types as model_types
 cimport pcl.pxd.sample_consensus.method_types as method_types
 from pcl.pxd.compat.version_args cimport major_version, minor_version
 
+from pcl.pxd.compat.input_checks cimport requirePoints
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport PointCloud_Normal
 
@@ -79,13 +80,19 @@ cdef class SampleConsensusModel:
     cdef readonly int model_type
     # The cloud, normals and target are held by PCL as shared_ptr; the
     # Python objects owning those handles must outlive this one too.
-    cdef object _cloud
-    cdef object _normals
-    cdef object _target
+    cdef PointCloud _cloud
+    cdef PointCloud_Normal _normals
+    cdef PointCloud _target
+    # The model keeps a list of point indices from its construction.
+    cdef Py_ssize_t _n_points
 
     def __cinit__(self, PointCloud pc not None, int model_type):
         self.model_type = model_type
         self._cloud = pc
+        self._n_points = pc.size
+        if model_type == SAC_MODEL_ELLIPSE3D:
+            # Its eigenvalue solver asserts on what a NaN sample gives.
+            requirePoints(deref(pc.ptr()), b"SACMODEL_ELLIPSE3D", 0, True)
         if model_type in (model_types.SACMODEL_TORUS,
                           model_types.SACMODEL_PARALLEL_LINES):
             raise ValueError(
@@ -153,6 +160,19 @@ cdef class SampleConsensusModel:
                 "model type %d is not the registration model"
                 % self.model_type)
         self._target = target
+
+
+    cdef _check(self):
+        """The clouds are shared: one may have been refilled since."""
+        for cloud, what in ((self._cloud, "cloud"), (self._normals, "normals"),
+                            (self._target, "target")):
+            if cloud is not None and (
+                    cloud.size < self._n_points if what == "target"
+                    else cloud.size != self._n_points):
+                raise ValueError(
+                    "the model was built on %d points, but its %s now holds "
+                    "%d; build a new model"
+                    % (self._n_points, what, cloud.size))
 
 
 def SampleConsensusModelPlane(PointCloud pc not None):
@@ -268,7 +288,7 @@ cdef class SampleConsensus:
     cdef shared_ptr[cSac[PointXYZ]] thisptr
     # Keeps the model alive: PCL holds it by shared_ptr, but the Python
     # object owning that handle must outlive this one too.
-    cdef object model
+    cdef SampleConsensusModel model
     cdef readonly int method
 
     def __cinit__(self, SampleConsensusModel model not None,
@@ -311,6 +331,7 @@ cdef class SampleConsensus:
 
     def computeModel(self):
         """Run the method. Returns True when a model was found."""
+        self.model._check()
         cdef cSac[PointXYZ]* sac = self.thisptr.get()
         cdef bint found
         with nogil:

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,20 @@ void requirePoints(const pcl::PointCloud<PointT>& cloud, const std::string& who,
 template <typename AlgorithmT>
 void requireInput(const AlgorithmT& algorithm, const std::string& who,
                   std::size_t minimum, bool all_finite);
+
+template <typename AlgorithmT>
+void requireNormals(const AlgorithmT& algorithm, const std::string& who);
+
+template <typename AlgorithmT>
+void requireOrganized(const AlgorithmT& algorithm, const std::string& who);
+
+template <typename NormalT, typename PointT>
+std::shared_ptr<pcl::PointCloud<NormalT>>
+normalsAsImage(const pcl::PointCloud<NormalT>& normals,
+               const pcl::PointCloud<PointT>& cloud, const std::string& who);
+
+template <typename AlgorithmT>
+void useFinitePoints(AlgorithmT& algorithm, std::vector<int>& kept);
 
 template <typename PointT>
 void requireGrid(const pcl::PointCloud<PointT>& cloud, double cell, double most,
