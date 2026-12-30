@@ -64,8 +64,8 @@ def image_kernel(str kind, int size=3, float sigma=1.0):
     if kind not in _KERNELS:
         raise ValueError("kind must be one of %s" % ", ".join(sorted(_KERNELS)))
     if kind in ("gaussian", "log"):
-        if size < 1 or size % 2 == 0:
-            raise ValueError("size must be odd and >= 1")
+        if not 1 <= size <= 2047 or size % 2 == 0:
+            raise ValueError("size must be odd and 1..2047")
         if not sigma > 0:
             raise ValueError("sigma must be > 0")
     cdef vector[float] values

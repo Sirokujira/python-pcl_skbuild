@@ -42,6 +42,7 @@ from pcl.pxd.compat.range_image_args cimport (
 cimport pcl.pxd.compat.range_image_args as ria
 
 from pcl.pxd.compat.input_checks cimport updateDense
+from pcl._params cimport positive
 from pcl._pointcloud cimport PointCloud
 
 
@@ -101,7 +102,7 @@ cdef class RangeImage:
                   float noise_level=0.0,
                   float min_range=0.0,
                   int border_size=1):
-        if angular_resolution <= 0:
+        if not angular_resolution > 0:
             raise ValueError(
                 "angular_resolution must be > 0, got %r" % angular_resolution)
         self.thisptr = makeRangeImage(
@@ -167,9 +168,7 @@ cdef class RangeImage:
         *support_size* is the diameter, in world units, of the surface a
         keypoint describes — the one setting that matters.
         """
-        if support_size <= 0:
-            raise ValueError(
-                "support_size must be > 0, got %r" % support_size)
+        positive(support_size, "support_size")
         cdef vector[int] indices
         cdef cRangeImage* image = self._image()
         with nogil:
@@ -240,7 +239,7 @@ cdef _check_intrinsics(int width, int height, float fx, float fy):
     if width < 1 or height < 1:
         raise ValueError("image must be at least 1x1, got %dx%d"
                          % (width, height))
-    if fx <= 0 or fy <= 0:
+    if not fx > 0 or not fy > 0:
         raise ValueError("focal lengths must be positive")
 
 
@@ -262,7 +261,7 @@ cdef class RangeImageSpherical(RangeImage):
                  float noise_level=0.0,
                  float min_range=0.0,
                  int border_size=1):
-        if angular_resolution <= 0:
+        if not angular_resolution > 0:
             raise ValueError(
                 "angular_resolution must be > 0, got %r" % angular_resolution)
         self.thisptr = makeRangeImageSpherical(
@@ -351,8 +350,7 @@ cdef class NarfDescriptor:
         self.rotation_invariant = rotation_invariant
 
     def set_SupportSize(self, float size):
-        if size <= 0:
-            raise ValueError("support_size must be > 0, got %r" % size)
+        positive(size, "support_size")
         self.support_size = size
 
     def get_SupportSize(self):

@@ -173,4 +173,9 @@ public:
     void cloud(int vertex, pcl::PointCloud<pcl::PointXYZ>& out);
 };
 
+template <typename RegT>
+void prepareFpcs(RegT& reg, const std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>>& source,
+                 const std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>>& target,
+                 float delta, bool normalize);
+
 }  // namespace pclcompat

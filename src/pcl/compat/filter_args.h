@@ -42,6 +42,8 @@
 #include <pcl/pcl_config.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
+
+#include "pcl/compat/input_checks.h"
 #if PCL_VERSION_COMPARE(>=, 1, 13, 0)
 #include <pcl/filters/farthest_point_sampling.h>
 #endif
@@ -223,10 +225,31 @@ inline FCloudPtr withOrigin(const FCloudPtr& cloud, const float* origin3) {
     return copy;
 }
 
+/// VoxelGridOcclusionEstimation walks a dense grid one voxel at a time
+/// and multiplies its three sizes in an int.
+inline void requireOcclusionGrid(const FCloud& cloud, float leaf_x, float leaf_y,
+                                 float leaf_z) {
+    Extent box;
+    box.add(cloud);
+    double cells = 1.0;
+    const float leaf[3] = {leaf_x, leaf_y, leaf_z};
+    for (int a = 0; a < 3; ++a) {
+        if (box.lo[a] <= box.hi[a]) {
+            cells *= (box.hi[a] - box.lo[a]) / leaf[a] + 1.0;
+        }
+        requireCells(box, leaf[a], kOctreeCells, "VoxelGridOcclusionEstimation");
+    }
+    if (!(cells < 1e9)) {
+        throw std::invalid_argument(
+            "VoxelGridOcclusionEstimation: the leaf size is too small for these points");
+    }
+}
+
 inline void occludedVoxels(const FCloudPtr& cloud, const float* origin3,
                            float leaf_x, float leaf_y, float leaf_z,
                            std::vector<int>& out_ijk,
                            std::vector<float>& out_centers) {
+    requireOcclusionGrid(*cloud, leaf_x, leaf_y, leaf_z);
     pcl::VoxelGridOcclusionEstimation<FPoint> grid;
     grid.setInputCloud(withOrigin(cloud, origin3));
     grid.setLeafSize(leaf_x, leaf_y, leaf_z);
@@ -248,6 +271,7 @@ inline void occlusionStates(const FCloudPtr& cloud, const float* origin3,
                             float leaf_x, float leaf_y, float leaf_z,
                             const FCloud& queries,
                             std::vector<int>& out_states) {
+    requireOcclusionGrid(*cloud, leaf_x, leaf_y, leaf_z);
     pcl::VoxelGridOcclusionEstimation<FPoint> grid;
     grid.setInputCloud(withOrigin(cloud, origin3));
     grid.setLeafSize(leaf_x, leaf_y, leaf_z);
@@ -362,6 +386,7 @@ const int MORPH_ERODE = pcl::MORPH_ERODE;
 
 inline void morphologicalOperator(const FCloudPtr& cloud, float resolution,
                                   int morphological_operator, FCloud& out) {
+    requireGrid(*cloud, resolution, kOctreeCells, "apply_morphological_operator");
     pcl::applyMorphologicalOperator<FPoint>(cloud, resolution,
                                             morphological_operator, out);
 }

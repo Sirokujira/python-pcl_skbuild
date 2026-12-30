@@ -73,12 +73,13 @@ from pcl.pxd.filters.model_outlier_removal cimport (
     ModelOutlierRemoval as cModelOutlierRemoval)
 from pcl.pxd.compat.eigen_args cimport setFrustumCameraPose
 cimport pcl.pxd.sample_consensus.model_types as model_types
+from pcl._params cimport positive
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointXYZI, PointCloud_PointNormal,
     PointCloud_PointXYZRGB, PointCloud_PointXYZRGBA, wrap_xyzrgb_cloud,
     wrap_xyzrgba_cloud)
 
-from pcl.pxd.compat.input_checks cimport requireInput
+from pcl.pxd.compat.input_checks cimport requireBilateralGrid, requireInput
 from pcl._pointcloud cimport PointCloud
 
 
@@ -107,6 +108,9 @@ cdef class VoxelGridFilter:
 
     def set_leaf_size(self, float x, float y, float z):
         """Set the voxel grid leaf size."""
+        positive(x, "leaf size")
+        positive(y, "leaf size")
+        positive(z, "leaf size")
         self.me.setLeafSize(x, y, z)
 
     def set_DownsampleAllData(self, bint downsample):
@@ -169,6 +173,9 @@ cdef class ApproximateVoxelGrid:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def set_leaf_size(self, float x, float y, float z):
+        positive(x, "leaf size")
+        positive(y, "leaf size")
+        positive(z, "leaf size")
         self.me.setLeafSize(x, y, z)
 
     def set_DownsampleAllData(self, bint downsample):
@@ -807,6 +814,7 @@ cdef class FastBilateralFilter:
 
     def set_sigma_s(self, float sigma_s):
         """Spatial extent of the smoothing, in pixels."""
+        positive(sigma_s, "sigma_s")
         self.me.setSigmaS(sigma_s)
 
     def get_sigma_s(self):
@@ -814,6 +822,7 @@ cdef class FastBilateralFilter:
 
     def set_sigma_r(self, float sigma_r):
         """Depth difference an edge has to exceed to be preserved."""
+        positive(sigma_r, "sigma_r")
         self.me.setSigmaR(sigma_r)
 
     def get_sigma_r(self):
@@ -822,6 +831,7 @@ cdef class FastBilateralFilter:
     def filter(self):
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        requireBilateralGrid(deref(self.me))
         with nogil:
             self.me.filter(deref(out))
         return pc
@@ -923,6 +933,10 @@ cdef class NormalSpaceSampling:
 
     def set_Bins(self, unsigned int x, unsigned int y, unsigned int z):
         """Bins per normal component."""
+        if x < 1 or y < 1 or z < 1:
+            raise ValueError("every axis needs at least one bin")
+        if <unsigned long long> x * y * z > 1 << 28:
+            raise ValueError("%d x %d x %d bins are too many" % (x, y, z))
         self.me.setBins(x, y, z)
 
     def set_negative(self, bint negative):
@@ -1005,7 +1019,7 @@ cdef class GridMinimum:
     cdef cGridMinimum[PointXYZ]* me
 
     def __cinit__(self, float resolution, PointCloud pc=None):
-        if resolution <= 0:
+        if not resolution > 0:
             raise ValueError("resolution must be positive, got %g" % resolution)
         self.me = new cGridMinimum[PointXYZ](resolution)
         if pc is not None:
@@ -1019,7 +1033,7 @@ cdef class GridMinimum:
         self.me.setInputCloud(pc.thisptr_shared)
 
     def set_Resolution(self, float resolution):
-        if resolution <= 0:
+        if not resolution > 0:
             raise ValueError("resolution must be positive, got %g" % resolution)
         self.me.setResolution(resolution)
 

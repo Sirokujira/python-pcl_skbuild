@@ -17,6 +17,14 @@ cdef extern from "pcl/compat/input_checks.h" namespace "pclcompat" nogil:
 
     void requireInput[AlgorithmT](const AlgorithmT& algorithm, const string& who, size_t minimum, bool all_finite) except +
 
+    void requireGrid[PointT](const PointCloud[PointT]& cloud, double cell, double most, const string& who) except +
+
+    void requireBilateralGrid[FilterT](const FilterT& filter) except +
+
+    void requireOctreeBox[OctreeT](const OctreeT& octree, double x0, double y0, double z0, double x1, double y1, double z1) except +
+
+    void requireOctree[OctreeT](const OctreeT& octree) except +
+
     void keepFinite[PointT](const PointCloud[PointT]& in_, PointCloud[PointT]& out, vector[int]& kept) except +
 
     void requireNotCollinear[AlgorithmT](const AlgorithmT& algorithm, const string& who) except +

@@ -232,7 +232,7 @@ cdef class PCDGrabber:
     def start(self):
         """Begin streaming; callbacks arrive on PCL's timer thread."""
         cdef cPCDGrabber[PointXYZ]* g = self.me
-        if self.fps <= 0:
+        if not self.fps > 0:
             self._reject_trigger_mode("start")
         with nogil:
             g.start()

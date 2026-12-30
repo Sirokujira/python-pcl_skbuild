@@ -244,7 +244,7 @@ def poses_from_matches(points1, points2, poses, distances, int size=3,
                          "and n distances")
     if size not in (1, 2, 3):
         raise ValueError("size must be 1, 2 or 3")
-    if max_tested_combinations < 1 or max_distance_error < 0:
+    if max_tested_combinations < 1 or not max_distance_error >= 0:
         raise ValueError("max_tested_combinations must be >= 1 and "
                          "max_distance_error >= 0")
     if not (np.isfinite(p1).all() and np.isfinite(p2).all()

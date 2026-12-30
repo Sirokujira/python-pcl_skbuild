@@ -150,7 +150,7 @@ cdef class GeometricConsistencyGrouping(_CorrespondenceGrouping):
 
     def set_GCSize(self, double gc_size):
         """Consensus set resolution, in the cloud's own units."""
-        if gc_size <= 0:
+        if not gc_size > 0:
             raise ValueError("gc_size must be > 0, got %r" % gc_size)
         self.gc_size = gc_size
 
@@ -230,7 +230,7 @@ cdef class Hough3DGrouping(_CorrespondenceGrouping):
 
     def set_RFRadius(self, float radius):
         """Support radius of the local reference frames."""
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("rf_radius must be > 0, got %r" % radius)
         self.rf_radius = radius
 
@@ -246,7 +246,7 @@ cdef class Hough3DGrouping(_CorrespondenceGrouping):
         return self.find_holes
 
     def set_HoughBinSize(self, double bin_size):
-        if bin_size <= 0:
+        if not bin_size > 0:
             raise ValueError("bin_size must be > 0, got %r" % bin_size)
         self.bin_size = bin_size
 
@@ -406,7 +406,7 @@ cdef class _HypothesisVerification:
         self.mask = None
 
     def set_Resolution(self, float resolution):
-        if resolution <= 0:
+        if not resolution > 0:
             raise ValueError("resolution must be positive")
         self.resolution = resolution
 
@@ -414,7 +414,7 @@ cdef class _HypothesisVerification:
         return self.resolution
 
     def set_InlierThreshold(self, float threshold):
-        if threshold <= 0:
+        if not threshold > 0:
             raise ValueError("inlier threshold must be positive")
         self.inlier_threshold = threshold
 
@@ -422,7 +422,7 @@ cdef class _HypothesisVerification:
         return self.inlier_threshold
 
     def set_OcclusionThreshold(self, float threshold):
-        if threshold <= 0:
+        if not threshold > 0:
             raise ValueError("occlusion threshold must be positive")
         self.occlusion_threshold = threshold
 
@@ -467,7 +467,7 @@ cdef class GreedyVerification(_HypothesisVerification):
     cdef float lambda_
 
     def __cinit__(self, float lambda_=1.5):
-        if lambda_ <= 0:
+        if not lambda_ > 0:
             raise ValueError("lambda_ must be positive")
         self.lambda_ = lambda_
 
@@ -565,24 +565,24 @@ cdef class GlobalHypothesesVerification(_HypothesisVerification):
 
     def set_Regularizer(self, float weight):
         """Cost of a model point the scene does not explain."""
-        if weight < 0:
+        if not weight >= 0:
             raise ValueError("regularizer must be non-negative")
         self.regularizer = weight
 
     def set_RadiusClutter(self, float radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("clutter radius must be positive")
         self.radius_clutter = radius
 
     def set_ClutterRegularizer(self, float weight):
-        if weight < 0:
+        if not weight >= 0:
             raise ValueError("clutter regularizer must be non-negative")
         self.clutter_regularizer = weight
 
     def set_RadiusNormals(self, float radius):
         """Neighbourhood for the model and scene normals (PCL estimates
         both)."""
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("normal radius must be positive")
         self.radius_normals = radius
 
@@ -595,12 +595,12 @@ cdef class GlobalHypothesesVerification(_HypothesisVerification):
         self.max_iterations = iterations
 
     def set_InitialTemp(self, float temperature):
-        if temperature <= 0:
+        if not temperature > 0:
             raise ValueError("initial temperature must be positive")
         self.initial_temperature = temperature
 
     def set_ResolutionOccupancyGrid(self, float resolution):
-        if resolution <= 0:
+        if not resolution > 0:
             raise ValueError("occupancy grid resolution must be positive")
         self.occupancy_grid_resolution = resolution
 

@@ -19,7 +19,7 @@ cdef extern from "pcl/compat/stereo_args.h" namespace "pclcompat" nogil:
         void setLeftRightCheck(bool is_lr_check) except +
         void setLeftRightCheckThreshold(int lr_check_th) except +
         void setRadius(int radius) except +
-        void compute(unsigned char* ref_img, unsigned char* trg_img, int width, int height) except +
+        void match(unsigned char* ref_img, unsigned char* trg_img, int width, int height) except +
         void medianFilter(int radius) except +
         bool computed() except +
         int width() except +
@@ -42,7 +42,7 @@ cdef extern from "pcl/compat/stereo_args.h" namespace "pclcompat" nogil:
         void setGammaC(int gamma_c) except +
         void setSmoothWeak(int smoothness_weak) except +
         void setSmoothStrong(int smoothness_strong) except +
-        void compute(unsigned char* ref_img, unsigned char* trg_img, int width, int height) except +
+        void match(unsigned char* ref_img, unsigned char* trg_img, int width, int height) except +
         void medianFilter(int radius) except +
         bool computed() except +
         int width() except +

@@ -10,7 +10,13 @@
 // cue loop (`default(none)` without the members it reads, which GCC 9+
 // rejects) is dropped, so that loop runs on one thread, and the three
 // pcl::ScopeTime timers, which print to std::cerr on every verify(),
-// are silent. Nothing else.
+// are silent. Three more guard what is left when normals cannot be
+// estimated (a radius_normals too small for the resolution): the scene's
+// kd-tree is always rebuilt after the points without a normal are dropped
+// (PCL does so only to detect clutter, and otherwise indexes the shortened
+// arrays with the old tree's results); a model with no normal is left out;
+// and a scene, or a set of models, with none at all throws, where PCL
+// writes to empty arrays. Nothing else.
 // PCL's licence follows.
 /*
  * Software License Agreement (BSD License)
@@ -49,6 +55,8 @@
  */
 
 #pragma once
+
+#include <stdexcept>
 
 #include <random>
 
@@ -753,6 +761,14 @@ void pcl::pclcompat_hv::GlobalHypothesesVerification<ModelT, SceneT>::initialize
   scene_cloud_downsampled_->width = j;
   scene_cloud_downsampled_->height = 1;
 
+  // pclcompat: PCL carries on with an empty scene, and keeps the tree of
+  // the points before the ones without a normal were dropped.
+  if (j == 0)
+    throw std::runtime_error ("GlobalHypothesesVerification: no scene point has a normal; "
+                              "radius_normals is too small for the resolution");
+  scene_downsampled_tree_.reset (new pcl::search::KdTree<SceneT>);
+  scene_downsampled_tree_->setInputCloud (scene_cloud_downsampled_);
+
   explained_by_RM_.resize (scene_cloud_downsampled_->size (), 0);
   explained_by_RM_distance_weighted.resize (scene_cloud_downsampled_->size (), 0.f);
   unexplained_by_RM_neighboorhods.resize (scene_cloud_downsampled_->size (), 0.f);
@@ -760,10 +776,6 @@ void pcl::pclcompat_hv::GlobalHypothesesVerification<ModelT, SceneT>::initialize
   //compute segmentation of the scene if detect_clutter_
   if (detect_clutter_)
   {
-    //initialize kdtree for search
-    scene_downsampled_tree_.reset (new pcl::search::KdTree<SceneT>);
-    scene_downsampled_tree_->setInputCloud (scene_cloud_downsampled_);
-
     std::vector<pcl::PointIndices> clusters;
     double eps_angle_threshold = 0.2;
     int min_points = 20;
@@ -815,6 +827,10 @@ void pcl::pclcompat_hv::GlobalHypothesesVerification<ModelT, SceneT>::initialize
 
     recognition_models_.resize(valid);
     indices_.resize(valid);
+    // pclcompat: PCL sizes the occupancy grid from no model at all.
+    if (valid == 0)
+      throw std::runtime_error ("GlobalHypothesesVerification: no model point has a normal; "
+                                "radius_normals is too small for the resolution");
   }
 
   //compute the bounding boxes for the models
@@ -846,6 +862,15 @@ void pcl::pclcompat_hv::GlobalHypothesesVerification<ModelT, SceneT>::initialize
   }
 
   int size_x, size_y, size_z;
+  // pclcompat: PCL multiplies the three sizes in an int.
+  {
+    const double cells = (std::abs (double (max_pt_all.x) - min_pt_all.x) / res_occupancy_grid_ + 2) *
+                         (std::abs (double (max_pt_all.y) - min_pt_all.y) / res_occupancy_grid_ + 2) *
+                         (std::abs (double (max_pt_all.z) - min_pt_all.z) / res_occupancy_grid_ + 2);
+    if (!(cells < 1e9))
+      throw std::invalid_argument ("GlobalHypothesesVerification: the occupancy grid resolution "
+                                   "is too small for the models");
+  }
   size_x = static_cast<int> (std::ceil (std::abs (max_pt_all.x - min_pt_all.x) / res_occupancy_grid_)) + 1;
   size_y = static_cast<int> (std::ceil (std::abs (max_pt_all.y - min_pt_all.y) / res_occupancy_grid_)) + 1;
   size_z = static_cast<int> (std::ceil (std::abs (max_pt_all.z - min_pt_all.z) / res_occupancy_grid_)) + 1;
@@ -1076,6 +1101,10 @@ bool pcl::pclcompat_hv::GlobalHypothesesVerification<ModelT, SceneT>::addModel(t
   recog_model->cloud_->points.resize (j);
   recog_model->cloud_->width = j;
   recog_model->cloud_->height = 1;
+
+  // pclcompat: nothing to verify this model with.
+  if (j == 0)
+    return false;
 
   std::vector<int> explained_indices;
   std::vector<float> outliers_weight;

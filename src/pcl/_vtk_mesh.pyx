@@ -142,12 +142,12 @@ cdef class MeshSmoothingLaplacianVTK:
         self.me.setNumIter(num_iter)
 
     def set_Convergence(self, double convergence):
-        if convergence < 0:
+        if not convergence >= 0:
             raise ValueError("convergence must be >= 0")
         self.me.setConvergence(convergence)
 
     def set_RelaxationFactor(self, double relaxation_factor):
-        if relaxation_factor <= 0:
+        if not relaxation_factor > 0:
             raise ValueError("relaxation_factor must be > 0")
         self.me.setRelaxationFactor(relaxation_factor)
 

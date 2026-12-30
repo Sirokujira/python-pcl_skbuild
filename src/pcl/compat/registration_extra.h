@@ -35,6 +35,7 @@
 #include <pcl/registration/correspondence_rejection_poly.h>
 #include <pcl/registration/elch.h>
 #include <pcl/registration/gicp6d.h>
+#include <pcl/registration/ia_fpcs.h>
 #include <pcl/registration/icp.h>
 #include <pcl/registration/incremental_registration.h>
 #include <pcl/registration/joint_icp.h>
@@ -54,6 +55,7 @@
 #include <pcl/registration/transformation_estimation_symmetric_point_to_plane_lls.h>
 #include <pcl/features/ppf.h>
 
+#include "pcl/compat/input_checks.h"
 #include "pcl/compat/registration_args.h"
 
 namespace pclcompat {
@@ -656,5 +658,43 @@ private:
     pcl::registration::ELCH<Point> elch_;
     int count_ = 0;
 };
+
+/// Set the tolerance for one align() and refuse one that cannot finish.
+///
+/// FPCSInitialAlignment multiplies its own delta by the target's point
+/// spacing on EVERY align() when asked to normalise, so the second call
+/// runs with the square of the spacing; setting it again undoes that.
+///
+/// The four-point matches it stores grow as samples^4 (delta / size)^5.
+/// Past a few million its OpenMP loop runs out of memory, and a bad_alloc
+/// there ends the process (600 points, delta a tenth of the cloud).
+template <typename RegT>
+void prepareFpcs(RegT& reg, const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& source,
+                 const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& target, float delta,
+                 bool normalize) {
+    reg.setDelta(delta, normalize);
+    Extent box;
+    box.add(*target);
+    const double size = std::hypot(box.hi[0] - box.lo[0], box.hi[1] - box.lo[1],
+                                   box.hi[2] - box.lo[2]);
+    double tolerance = delta;
+    if (normalize) {
+        tolerance *= pcl::getMeanPointDensity<pcl::PointXYZ>(
+            target, static_cast<float>(0.05 * size));
+    }
+    const double points = static_cast<double>(source->size());
+    const int asked = reg.getNumberOfSamples();
+    // PCL keeps every k-th point on average, k = points / asked rounded down
+    const double samples =
+        asked > 0 ? points / std::max(1.0, std::floor(points / asked)) : points;
+    const double matches = 128.0 * std::pow(samples, 4) * std::pow(tolerance / size, 5);
+    if (size > 0.0 && matches > 3e6) {
+        throw std::invalid_argument(
+            "delta (" + std::to_string(tolerance) + ") is too large for a cloud " +
+            std::to_string(size) + " across with " +
+            std::to_string(static_cast<long long>(samples)) +
+            " samples; reduce it or set_NumberOfSamples()");
+    }
+}
 
 }  // namespace pclcompat

@@ -26,7 +26,7 @@ public:
     void setLeftRightCheck(bool is_lr_check);
     void setLeftRightCheckThreshold(int lr_check_th);
     void setRadius(int radius);
-    void compute(unsigned char* ref_img, unsigned char* trg_img, int width,
+    void match(unsigned char* ref_img, unsigned char* trg_img, int width,
                  int height);
     void medianFilter(int radius);
     bool computed() const;
@@ -55,7 +55,7 @@ public:
     void setGammaC(int gamma_c);
     void setSmoothWeak(int smoothness_weak);
     void setSmoothStrong(int smoothness_strong);
-    void compute(unsigned char* ref_img, unsigned char* trg_img, int width,
+    void match(unsigned char* ref_img, unsigned char* trg_img, int width,
                  int height);
     void medianFilter(int radius);
     bool computed() const;

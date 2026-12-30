@@ -34,6 +34,7 @@ from pcl.pxd.compat.io_args cimport (
     writePCLZFYUV422)
 cimport pcl.pxd.compat.io_args as ia
 
+from pcl._params cimport finite, positive
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointXYZI, PointCloud_PointXYZRGB,
@@ -501,6 +502,10 @@ cdef class ImageGrabber:
         return wrap_xyzrgba_cloud(holder)
 
     def set_CameraIntrinsics(self, double fx, double fy, double cx, double cy):
+        positive(fx, "fx")
+        positive(fy, "fy")
+        finite(cx, "cx")
+        finite(cy, "cy")
         self.me.setCameraIntrinsics(fx, fy, cx, cy)
 
     def get_CameraIntrinsics(self):
@@ -515,6 +520,6 @@ cdef class ImageGrabber:
 
     def set_DepthImageUnits(self, float units):
         """Metres per depth unit for image files (default 0.001: mm)."""
-        if units <= 0:
+        if not units > 0:
             raise ValueError("units must be positive")
         self.me.setDepthImageUnits(units)

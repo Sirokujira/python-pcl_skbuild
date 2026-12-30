@@ -133,6 +133,8 @@ cdef class OutofcoreOctree:
         return self._ready().voxelSideLength(d)
 
     def get_NumPointsAtDepth(self, unsigned int depth):
+        if depth > self._ready().depth():
+            raise ValueError("depth must be <= %d" % self._ready().depth())
         return self._ready().pointsAtDepth(depth)
 
     def get_BoundingBox(self):

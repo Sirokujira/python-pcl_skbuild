@@ -15,6 +15,8 @@
 #include <pcl/segmentation/lccp_segmentation.h>
 #include <pcl/segmentation/supervoxel_clustering.h>
 
+#include "pcl/compat/input_checks.h"
+
 namespace pclcompat {
 
 template <typename PointT>

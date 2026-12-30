@@ -26,7 +26,8 @@ from pcl.pxd.compat.filter_args cimport (
     occlusionStates, refineNormals, voxelGridCovariance, voxelGridLabel)
 cimport pcl.pxd.compat.filter_args as fa
 
-from pcl.pxd.compat.input_checks cimport requirePoints
+from pcl.pxd.compat.input_checks cimport requireBilateralGrid, requirePoints
+from pcl._params cimport positive
 from pcl._pointcloud cimport PointCloud
 from pcl._pointtypes cimport (
     PointCloud_Normal, PointCloud_PointXYZRGB, wrap_normal_cloud,
@@ -59,8 +60,9 @@ cdef object _leaf(leaf_size):
         values = (float(leaf_size),) * 3
     else:
         values = tuple(float(v) for v in leaf_size)
-    if len(values) != 3 or min(values) <= 0:
-        raise ValueError("leaf size must be positive (one value or three)")
+    if len(values) != 3 or not all(0 < v < float("inf") for v in values):
+        raise ValueError("leaf size must be positive and finite (one value "
+                         "or three)")
     return values
 
 
@@ -245,6 +247,7 @@ cdef class FastBilateralFilterOMP:
 
     def set_sigma_s(self, float sigma_s):
         """Spatial window, in pixels."""
+        positive(sigma_s, "sigma_s")
         self.me.setSigmaS(sigma_s)
 
     def get_sigma_s(self):
@@ -252,6 +255,7 @@ cdef class FastBilateralFilterOMP:
 
     def set_sigma_r(self, float sigma_r):
         """Depth difference still averaged, in the cloud's units."""
+        positive(sigma_r, "sigma_r")
         self.me.setSigmaR(sigma_r)
 
     def get_sigma_r(self):
@@ -265,6 +269,7 @@ cdef class FastBilateralFilterOMP:
             raise RuntimeError("set_InputCloud(...) is required first")
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
+        requireBilateralGrid(deref(self.me))
         with nogil:
             self.me.filter(deref(out))
         return pc
@@ -523,7 +528,7 @@ cdef class BoxClipper3D:
         _triple(center, self.center)
         _triple(size, self.size)
         _triple(rodrigues, self.rodrigues)
-        if min(self.size[0], self.size[1], self.size[2]) <= 0:
+        if not (self.size[0] > 0 and self.size[1] > 0 and self.size[2] > 0):
             raise ValueError("box size must be positive on every axis")
 
     def clip(self, PointCloud cloud not None):
@@ -556,7 +561,7 @@ cdef class Convolution3D:
     def __cinit__(self, float sigma=0.01, double radius=0.03,
                   float threshold_relative_to_sigma=3.0,
                   unsigned int threads=0):
-        if sigma <= 0 or radius <= 0 or threshold_relative_to_sigma <= 0:
+        if not sigma > 0 or not radius > 0 or not threshold_relative_to_sigma > 0:
             raise ValueError("sigma, radius and threshold must be positive")
         self.sigma = sigma
         self.radius = radius
@@ -564,17 +569,17 @@ cdef class Convolution3D:
         self.threads = threads
 
     def set_Sigma(self, float sigma):
-        if sigma <= 0:
+        if not sigma > 0:
             raise ValueError("sigma must be positive")
         self.sigma = sigma
 
     def set_RadiusSearch(self, double radius):
-        if radius <= 0:
+        if not radius > 0:
             raise ValueError("radius must be positive")
         self.radius = radius
 
     def set_ThresholdRelativeToSigma(self, float coefficient):
-        if coefficient <= 0:
+        if not coefficient > 0:
             raise ValueError("coefficient must be positive")
         self.threshold = coefficient
 
@@ -670,7 +675,7 @@ def apply_morphological_operator(PointCloud cloud not None, float resolution,
     lowers it to the lowest, ``MORPH_OPEN`` / ``MORPH_CLOSE`` combine
     the two. The building block of the progressive morphological ground
     filter. Returns a new :class:`PointCloud` of the same points."""
-    if resolution <= 0:
+    if not resolution > 0:
         raise ValueError("resolution must be positive")
     if operator not in (fa.MORPH_OPEN, fa.MORPH_CLOSE, fa.MORPH_DILATE,
                         fa.MORPH_ERODE):

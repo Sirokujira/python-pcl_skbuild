@@ -3,7 +3,8 @@
 //
 // The matchers keep their disparity map in a protected `short*` (16ths
 // of a pixel, <= 0 for invalid); StereoMatcherT subclasses them to read
-// it out as floats with NaN for invalid. The converters take a disparity
+// it out as floats with NaN for invalid. They are the corrected copies in
+// stereo_matchers.h, not PCL's own classes. The converters take a disparity
 // map and an optional colour image as flat arrays.
 //
 // DigitalElevationMapBuilder bins by `(d - min) / ((max - min) / rows)`
@@ -24,6 +25,8 @@
 #include <pcl/stereo/digital_elevation_map.h>
 #include <pcl/stereo/disparity_map_converter.h>
 #include <pcl/stereo/stereo_matching.h>
+
+#include "pcl/compat/stereo_matchers.h"
 
 namespace pclcompat {
 
@@ -72,8 +75,8 @@ public:
     }
 };
 
-using BlockStereo = StereoMatcherT<pcl::BlockBasedStereoMatching>;
-using AdaptiveStereo = StereoMatcherT<pcl::AdaptiveCostSOStereoMatching>;
+using BlockStereo = StereoMatcherT<BlockMatching>;
+using AdaptiveStereo = StereoMatcherT<AdaptiveMatching>;
 
 /// pcl::DisparityMapConverter<PointXYZ>: one 3-D point per pixel whose
 /// disparity lies strictly between `min_disparity` and `max_disparity`,
