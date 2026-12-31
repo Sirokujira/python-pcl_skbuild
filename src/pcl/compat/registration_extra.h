@@ -57,6 +57,7 @@
 #include <pcl/features/ppf.h>
 
 #include "pcl/compat/input_checks.h"
+#include "pcl/compat/ppf_voting.h"
 #include "pcl/compat/registration_args.h"
 
 namespace pclcompat {
@@ -394,7 +395,7 @@ inline bool ppfRegister(const PNCloudPtr& model, const PNCloudPtr& scene,
         new pcl::PPFHashMapSearch(angle_step, distance_step));
     search->setInputFeatureCloud(model_features);
 
-    pcl::PPFRegistration<PNPoint, PNPoint> ppf;
+    PPFRegistration<PNPoint, PNPoint> ppf;
     ppf.setSceneReferencePointSamplingRate(scene_sampling_rate);
     ppf.setPositionClusteringThreshold(position_threshold);
     ppf.setRotationClusteringThreshold(rotation_threshold);
@@ -612,9 +613,36 @@ public:
             toCorrespondences(pairs, std::vector<float>()));
         lum_.setCorrespondences(source, target, c);
     }
-    void setMaxIterations(int count) { lum_.setMaxIterations(count); }
-    void setConvergenceThreshold(float threshold) { lum_.setConvergenceThreshold(threshold); }
-    void compute() { lum_.compute(); }
+    void setMaxIterations(int count) { iterations_ = count; }
+    void setConvergenceThreshold(float threshold) { threshold_ = threshold; }
+    /// LUM::compute, one iteration at a time. When every correspondence
+    /// already agrees PCL solves G x = B with G = 0, which Eigen 3.3
+    /// answers with NaN (3.4: with 0): stop there and keep the poses.
+    void compute() {
+        const int n = size();
+        lum_.setMaxIterations(1);
+        lum_.setConvergenceThreshold(0.0f);
+        for (int i = 0; i < iterations_; ++i) {
+            std::vector<Eigen::Vector6f, Eigen::aligned_allocator<Eigen::Vector6f>> before(n);
+            for (int v = 0; v < n; ++v) {
+                before[v] = lum_.getPose(v);
+            }
+            lum_.compute();
+            float moved = 0.0f;
+            for (int v = 1; v < n; ++v) {
+                moved += (lum_.getPose(v) - before[v]).norm();
+            }
+            if (!std::isfinite(moved)) {
+                for (int v = 1; v < n; ++v) {
+                    lum_.setPose(v, before[v]);
+                }
+                return;
+            }
+            if (moved <= threshold_ * static_cast<float>(n - 1)) {
+                return;
+            }
+        }
+    }
     int size() const { return static_cast<int>(lum_.getNumVertices()); }
     std::size_t cloudSize(int vertex) const {
         const auto cloud = lum_.getPointCloud(vertex);
@@ -634,6 +662,8 @@ public:
 
 private:
     pcl::registration::LUM<Point> lum_;
+    int iterations_ = 5;  // PCL's defaults
+    float threshold_ = 0.0f;
 };
 
 class ELCHLoop {

@@ -306,7 +306,15 @@ inline void clipBox(const FCloud& cloud, const float* rodrigues3,
     const Eigen::Vector3f rodrigues(rodrigues3[0], rodrigues3[1], rodrigues3[2]);
     const Eigen::Vector3f translation(translation3[0], translation3[1], translation3[2]);
     const Eigen::Vector3f size(size3[0], size3[1], size3[2]);
-    pcl::BoxClipper3D<FPoint> clipper(rodrigues, translation, size);
+    // The transformation takes the box to [-1, 1]^3. Until 1.14 the
+    // constructor from (rodrigues, translation, size) stored the box's own
+    // pose instead -- not inverted, full size for half -- so build it here.
+    const Eigen::Affine3f to_unit_cube(
+        (Eigen::Translation3f(translation) *
+         Eigen::AngleAxisf(rodrigues.norm(), rodrigues.normalized()) *
+         Eigen::Scaling(Eigen::Vector3f(0.5f * size)))
+            .inverse());
+    pcl::BoxClipper3D<FPoint> clipper(to_unit_cube);
     pcl::Indices kept;
     clipper.clipPointCloud3D(cloud, kept);
     out.assign(kept.begin(), kept.end());

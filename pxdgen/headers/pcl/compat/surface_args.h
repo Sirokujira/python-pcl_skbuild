@@ -10,9 +10,11 @@
 
 #include <vector>
 
+#include <pcl/Vertices.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl/surface/bilateral_upsampling.h>
+#include <pcl/surface/grid_projection.h>
 #include <pcl/surface/organized_fast_mesh.h>
 
 namespace pclcompat {
@@ -24,6 +26,12 @@ const int ORGANIZED_MESH_QUAD_MESH = 3;
 
 void setOrganizedMeshTriangulation(
     pcl::OrganizedFastMesh<pcl::PointXYZ>& mesh, int type);
+
+// GridProjection::reconstruct, in the units of the input on every PCL
+// version.
+void gridProjection(pcl::GridProjection<pcl::PointNormal>& mesher,
+                    pcl::PointCloud<pcl::PointNormal>& points,
+                    std::vector<pcl::Vertices>& polygons);
 
 // Row-major 3x3 camera matrix.
 void setBilateralProjection(

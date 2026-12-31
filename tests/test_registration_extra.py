@@ -398,6 +398,10 @@ def test_ellipse_3d_model():
     t = np.linspace(0, 2 * np.pi, 300, endpoint=False)
     pts = np.column_stack([1 + 0.5 * np.cos(t), 2 + 0.2 * np.sin(t),
                            np.full_like(t, 3.0)]).astype(np.float32)
+    if pcl.PCL_VERSION < (1, 13, 0):
+        with pytest.raises(ValueError, match="1.13"):
+            pcl.SampleConsensusModelEllipse3D(pcl.PointCloud(pts))
+        return
     model = pcl.SampleConsensusModelEllipse3D(pcl.PointCloud(pts))
     sac = pcl.RandomSampleConsensus(model)
     sac.set_DistanceThreshold(0.01)

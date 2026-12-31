@@ -28,6 +28,7 @@
 #include <vector>
 
 #include <pcl/common/centroid.h>
+#include <pcl/common/common.h>
 #include <pcl/common/transforms.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
@@ -67,11 +68,52 @@ inline void placeCloud(const pcl::PointCloud<pcl::PointNormal>& in,
     pcl::transformPointCloudWithNormals<pcl::PointNormal>(in, out, pose);
 }
 
+/// The points whose normal makes more than `threshold` with the line of
+/// sight. Only PointNormal is ever asked: setUseNormal goes with it.
+template <typename PointT>
+inline void facingOrigin(const pcl::PointCloud<PointT>&, double,
+                         pcl::Indices&) {}
+
+inline void facingOrigin(const pcl::PointCloud<pcl::PointNormal>& cloud,
+                         double threshold, pcl::Indices& out) {
+    for (std::size_t i = 0; i < cloud.size(); ++i) {
+        if (!pcl::isFinite(cloud[i])) {
+            continue;
+        }
+        const Eigen::Vector4f p = cloud[i].getVector4fMap();
+        const Eigen::Vector4f n = cloud[i].getNormalVector4fMap();
+        if (pcl::getAngle3D(p, n) > threshold) {
+            out.push_back(static_cast<int>(i));
+        }
+    }
+}
+
+/// pcl::tracking::NormalCoherence, which before PCL 1.13 calls exit(1)
+/// when either normal is zero. Such a pair scores 0, as in 1.13.
+class SafeNormalCoherence
+    : public pcl::tracking::NormalCoherence<pcl::PointNormal> {
+protected:
+    double computeCoherence(pcl::PointNormal& source,
+                            pcl::PointNormal& target) override {
+        if (!(source.getNormalVector3fMap().norm() > 1e-5f) ||
+            !(target.getNormalVector3fMap().norm() > 1e-5f)) {
+            return 0.0;
+        }
+        return pcl::tracking::NormalCoherence<
+            pcl::PointNormal>::computeCoherence(source, target);
+    }
+};
+
 /// The OMP trackers set `changed_` -- the flag computeTracking() gates
 /// resample() and update() on -- only on their no-normals path, so with
 /// setUseNormal(true) they weigh the particles and drop the weights,
 /// the base class's fault again (1.11 through master; plain C++: a box
 /// moved 8 cm reads 0.0000 stock, 0.0843 with this).
+///
+/// PCL 1.11 also compiles the normals path out for every point type (its
+/// `#ifdef PCL_TRACKING_NORMAL_SUPPORTED` is defined nowhere): the
+/// particles' clouds stay empty and the pose drifts at random. There the
+/// path is run here instead.
 template <typename Tracker>
 class WeighingNormals : public Tracker {
 public:
@@ -79,11 +121,47 @@ public:
 
 protected:
     void weight() override {
+#if PCL_VERSION_COMPARE(<, 1, 12, 0)
+        if (this->use_normal_) {
+            weightWithNormals();
+            this->changed_ = true;
+            return;
+        }
+#endif
         Tracker::weight();
         if (this->use_normal_) {
             this->changed_ = true;
         }
     }
+
+#if PCL_VERSION_COMPARE(<, 1, 12, 0)
+private:
+    /// ParticleFilterOMPTracker::weight()'s normals path, as in 1.12.
+    void weightWithNormals() {
+        const int n = this->particle_num_;
+        std::vector<pcl::IndicesPtr> visible(n);
+#pragma omp parallel for num_threads(this->threads_)
+        for (int i = 0; i < n; ++i) {
+            visible[i].reset(new pcl::Indices);
+            auto& placed = *this->transed_reference_vector_[i];
+            placeCloud(*this->ref_, placed,
+                       this->toEigenMatrix((*this->particles_)[i]));
+            facingOrigin(placed, this->occlusion_angle_thr_, *visible[i]);
+        }
+        typename Tracker::PointCloudInPtr scene(
+            new typename Tracker::PointCloudIn);
+        this->cropInputPointCloud(this->input_, *scene);
+        this->coherence_->setTargetCloud(scene);
+        this->coherence_->initCompute();
+#pragma omp parallel for num_threads(this->threads_)
+        for (int i = 0; i < n; ++i) {
+            this->coherence_->compute(this->transed_reference_vector_[i],
+                                      visible[i],
+                                      (*this->particles_)[i].weight);
+        }
+        this->normalizeWeight();
+    }
+#endif
 };
 
 template <typename PointT>
@@ -283,8 +361,7 @@ inline void addHSVColorCoherence(ParticleTrackerRGBA& tracker, double h,
 /// Normal coherence; the tracker then moves the reference's normals with
 /// each particle (setUseNormal).
 inline void addNormalCoherence(ParticleTrackerNormal& tracker, double weight) {
-    auto coherence = std::make_shared<
-        pcl::tracking::NormalCoherence<pcl::PointNormal>>();
+    auto coherence = std::make_shared<SafeNormalCoherence>();
     coherence->setWeight(weight);
     tracker.addPointCoherence(coherence);
     tracker.setUseNormal(true);

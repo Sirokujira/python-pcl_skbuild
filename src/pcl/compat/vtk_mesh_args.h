@@ -33,12 +33,17 @@
 #include <vtkButterflySubdivisionFilter.h>
 #include <vtkLinearSubdivisionFilter.h>
 #include <vtkLoopSubdivisionFilter.h>
+#include <vtkOBJReader.h>
+#include <vtkPLYReader.h>
 #include <vtkPolyDataAlgorithm.h>
+#include <vtkPolyDataReader.h>
+#include <vtkSTLReader.h>
 #include <vtkWindowedSincPolyDataFilter.h>
 
 #include <pcl/PolygonMesh.h>
 #include <pcl/conversions.h>
 #include <pcl/io/vtk_lib_io.h>
+#include <pcl/pcl_config.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl/surface/vtk_smoothing/vtk_mesh_quadric_decimation.h>
@@ -160,6 +165,25 @@ public:
     }
 };
 
+#if PCL_VERSION_COMPARE(<, 1, 12, 0)
+template <typename Reader>
+bool readsPoints(const std::string& path) {
+    auto reader = vtkSmartPointer<Reader>::New();
+    reader->SetFileName(path.c_str());
+    reader->Update();
+    return reader->GetOutput() && reader->GetOutput()->GetPoints();
+}
+
+inline bool hasPoints(const std::string& path) {
+    const std::string extension = path.substr(path.find_last_of('.') + 1);
+    if (extension == "stl") return readsPoints<vtkSTLReader>(path);
+    if (extension == "vtk") return readsPoints<vtkPolyDataReader>(path);
+    if (extension == "ply") return readsPoints<vtkPLYReader>(path);
+    if (extension == "obj") return readsPoints<vtkOBJReader>(path);
+    return true;  // not read through VTK
+}
+#endif
+
 /// pcl::io::loadPolygonFile: the format from the extension (.stl, .vtk,
 /// .ply, .obj). The number of points read; 0 when nothing was.
 inline int loadPolygonFileFlat(const std::string& path,
@@ -167,7 +191,14 @@ inline int loadPolygonFileFlat(const std::string& path,
                                std::vector<int>& out_indices,
                                std::vector<int>& out_counts) {
     pcl::PolygonMesh mesh;
-    const int n = pcl::io::loadPolygonFile(path, mesh);
+    int n = 0;
+#if PCL_VERSION_COMPARE(<, 1, 12, 0)
+    // vtk2mesh dereferences the null points a failed read leaves: segfault
+    if (hasPoints(path))
+#endif
+    {
+        n = pcl::io::loadPolygonFile(path, mesh);
+    }
     if (n <= 0 || mesh.cloud.data.empty()) {
         out_cloud.clear();
         out_indices.clear();

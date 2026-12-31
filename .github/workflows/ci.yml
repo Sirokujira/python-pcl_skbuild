@@ -174,6 +174,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang
           pip install pytest "git+https://github.com/sirokujira/cppast2autopxd.git"
+          # only now: apt and pip should not load conda-forge's libraries
+          export LD_LIBRARY_PATH="$PCL_ROOT/lib"
           python -c "import pcl, pcl._vtk_mesh, pcl._outofcore; assert pcl.PCL_VERSION[:2] == (1, 11), pcl.PCL_VERSION"
           pytest tests/ -v -ra --ignore=tests/test_pxd_pipeline.py
 

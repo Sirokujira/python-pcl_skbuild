@@ -59,7 +59,11 @@ $env:PCL_ROOT = "$env:MAMBA_ROOT_PREFIX\envs\pcl\Library"
 pip install .
 ```
 
-Keep `PCL_ROOT` set when *running* too: Python 3.8+ ignores PATH when
+On Linux, a PCL outside the system's library path (a conda-forge one, for
+instance) has to be findable at run time as well:
+`export LD_LIBRARY_PATH=$PCL_ROOT/lib`.
+
+Keep `PCL_ROOT` set when *running* too on Windows: Python 3.8+ ignores PATH when
 resolving an extension module's dependent DLLs, so `pcl/__init__.py`
 calls `os.add_dll_directory` on `%PCL_ROOT%\bin` (or each entry of
 `PCL_DLL_DIRS`) before the first extension import. A "DLL load failed"

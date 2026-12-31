@@ -87,6 +87,17 @@ def test_normal_coherence_follows_a_box():
                       pcl.PointCloud_PointNormal)
 
 
+def test_normal_coherence_survives_zero_normals():
+    """PCL before 1.13 answers one with exit(1)."""
+    surface = _box_surface()
+    surface[::7, 3:6] = 0.0
+    cloud = pcl.PointCloud_PointNormal(surface)
+    tracker = pcl.ParticleFilterTracker(particle_num=50, threads=2)
+    tracker.add_NormalCoherence()
+    tracker.set_ReferenceCloud(cloud)
+    assert np.isfinite(_follow(tracker, [cloud, cloud])).all()
+
+
 def test_exact_coherence_follows():
     tracker = pcl.ParticleFilterTracker(particle_num=600, threads=2,
                                         exact_coherence=True)

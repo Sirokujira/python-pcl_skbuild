@@ -285,8 +285,10 @@ extern_from = "pcl/compat/surface_args.h"
 output = "../src/pcl/pxd/compat/surface_args.pxd"
 namespaces = ["pclcompat"]
 extra_cimports = [
-    "from pcl.pxd.point_types cimport PointXYZ, PointXYZRGBA",
+    "from pcl.pxd.point_types cimport PointXYZ, PointXYZRGBA, PointNormal",
     "from pcl.pxd.point_cloud cimport PointCloud",
+    "from pcl.pxd.vertices cimport Vertices",
+    "from pcl.pxd.surface.grid_projection cimport GridProjection",
     "from pcl.pxd.surface.organized_fast_mesh cimport OrganizedFastMesh",
     "from pcl.pxd.surface.bilateral_upsampling cimport BilateralUpsampling",
 ]
@@ -337,6 +339,18 @@ namespaces = ["pclcompat"]
 extra_cimports = [
     "from pcl.pxd.point_types cimport PointXYZ, PointXYZRGB, Normal",
     "from pcl.pxd.point_cloud cimport PointCloud",
+]
+
+[[headers]]
+path = "headers/pcl/compat/filter_fixes.h"
+extern_from = "pcl/compat/filter_fixes.h"
+output = "../src/pcl/pxd/compat/filter_fixes.pxd"
+namespaces = ["pclcompat"]
+extra_cimports = [
+    "from pcl.pxd.point_types cimport PointXYZ",
+    "from pcl.pxd.point_cloud cimport PointCloud",
+    "from pcl.pxd.filters.crop_hull cimport CropHull",
+    "from pcl.pxd.filters.local_maximum cimport LocalMaximum",
 ]
 
 [[headers]]

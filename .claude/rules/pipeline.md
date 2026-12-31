@@ -116,13 +116,42 @@ only a build does that.
 
 CI's `build / PCL 1.11` job builds and tests against conda-forge's
 1.11.1, the floor; the others use what the runner ships (1.14, 1.15).
-Before that job existed the floor was only audited by header, and four
-modules did not compile there: GRSD's two RSD settings and
+Before that job existed the floor was only audited by header, and the
+package neither compiled nor imported there: GRSD's two RSD settings and
 FrustumCulling's two-bound angles are 1.13,
 `OrganizedNeighbor::setInputCloud` returns void before 1.14 (and leaves
 the previous cloud's camera in place when it fails, which
-`setOrganizedInput` clears), and 1.11's `getMeanPointDensity` without
-indices does not compile at all.
+`setOrganizedInput` clears), 1.11's `getMeanPointDensity` without
+indices does not compile at all, and its `flann_search.h` declares
+`FlannSearch` without including the definitions, which no library has
+(an undefined symbol on `import pcl`; `search_args.h` includes the impl).
+
+Running the suite there then found what no header audit can: answers
+that upstream corrected later. Each is absorbed below the version that
+fixed it, so a caller sees 1.14's behaviour. 1.12 and 1.13 have no build
+job; for them the version bound was read in their sources, not run.
+
+- `CropHull` in 3-D with `crop_outside = false` returns every point
+  (1.12), `LocalMaximum` omits the neighbours it skipped (1.13):
+  `filter_fixes.h` takes the complement of the half that is right.
+- `BoxClipper3D(rodrigues, translation, size)` stores the box's pose
+  uninverted and at full size (1.14): `clipBox` builds the inverse.
+- `GridProjection` leaves the mesh scaled to 1 (1.13): scaled back.
+- `PPFRegistration` votes in radians instead of bins (1.12) and writes
+  one bin past its accumulator (1.14): `ppf_voting.h` restates it.
+- The particle filters' normals path is compiled out behind a macro
+  nothing defines (1.12), and `NormalCoherence` calls `exit(1)` on a zero
+  normal (1.13): `WeighingNormals` and `SafeNormalCoherence`.
+- `vtk2mesh` dereferences the points of a failed read (1.12): the shim
+  reads the file once itself first.
+- `SAC_MLESAC` has a wrong inlier weight (1.12) and `ImageGrabber` reads
+  no frame whose name holds no time stamp (1.13.1): documented, the
+  latter as a ValueError.
+
+`LUM` is Eigen's doing, not PCL's: once every correspondence agrees it
+solves G x = B with G = 0, which Eigen 3.3 answers with NaN and 3.4 with
+0. `LUMGraph::compute` runs one iteration at a time and keeps the last
+finite poses.
 
 The header audit: every PCL header an `extern_from` or a shim `#include`
 names was looked up at the `pcl-1.11.0` tag. Two are newer, both 1.13: `farthest_point_sampling.h`

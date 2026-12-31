@@ -11,6 +11,9 @@
 #include <pcl/point_types.h>
 
 #include <pcl/search/flann_search.h>
+// Before PCL 1.12 the header leaves its definitions out and no library has
+// them for the default distance: an undefined symbol on import.
+#include <pcl/search/impl/flann_search.hpp>
 #include <pcl/search/organized.h>
 
 namespace pclcompat {

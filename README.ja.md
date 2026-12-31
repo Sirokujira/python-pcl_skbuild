@@ -60,7 +60,10 @@ $env:PCL_ROOT = "$env:MAMBA_ROOT_PREFIX\envs\pcl\Library"
 pip install .
 ```
 
-*実行時*も `PCL_ROOT` を設定したままにしてください。Python 3.8 以降は、
+Linux で PCL がシステムのライブラリパスの外にある場合(conda-forge のものなど)は、
+実行時にも見つけられるようにします: `export LD_LIBRARY_PATH=$PCL_ROOT/lib`
+
+Windows では*実行時*も `PCL_ROOT` を設定したままにしてください。Python 3.8 以降は、
 拡張モジュールが依存する DLL を探すときに PATH を見ません。そのため
 `pcl/__init__.py` は、最初の拡張モジュールを import する前に
 `%PCL_ROOT%\bin`(または `PCL_DLL_DIRS` の各エントリ)に対して

@@ -71,6 +71,7 @@ from pcl.pxd.filters.median_filter cimport MedianFilter as cMedianFilter
 from pcl.pxd.filters.bilateral cimport BilateralFilter as cBilateralFilter
 from pcl.pxd.filters.model_outlier_removal cimport (
     ModelOutlierRemoval as cModelOutlierRemoval)
+from pcl.pxd.compat.filter_fixes cimport cropHull, localMaximum
 from pcl.pxd.compat.eigen_args cimport (
     setFrustumCameraPose, setFrustumHorizontalBounds, setFrustumVerticalBounds)
 cimport pcl.pxd.sample_consensus.model_types as model_types
@@ -1106,7 +1107,7 @@ cdef class LocalMaximum:
         cdef PointCloud pc = PointCloud()
         cdef cPointCloud[PointXYZ]* out = pc.ptr()
         with nogil:
-            self.me.filter(deref(out))
+            localMaximum(deref(self.me), deref(out))
         return pc
 
 
@@ -1437,9 +1438,11 @@ cdef class CropHull:
     cdef Py_ssize_t highest  # vertex index, -1 without polygons
     cdef Py_ssize_t largest  # number of vertices of a polygon
     cdef int dim
+    cdef bint crop_outside
 
     def __cinit__(self, PointCloud pc=None):
         self.me = new cCropHull[PointXYZ]()
+        self.crop_outside = True
         self.hull_cloud = None
         self.highest = -1
         self.dim = 3
@@ -1488,6 +1491,7 @@ cdef class CropHull:
     def set_CropOutside(self, bint crop_outside):
         """True (the default) keeps what is inside the hull."""
         self.me.setCropOutside(crop_outside)
+        self.crop_outside = crop_outside
 
     def filter(self):
         cdef PointCloud pc = PointCloud()
@@ -1504,5 +1508,5 @@ cdef class CropHull:
                 raise ValueError("a 3-D hull must be made of triangles, got "
                                  "a polygon of %d vertices" % self.largest)
         with nogil:
-            self.me.filter(deref(out))
+            cropHull(deref(self.me), self.crop_outside, deref(out))
         return pc

@@ -141,6 +141,8 @@ def test_registration_model_recovers_a_rigid_transform():
     pcl.SAC_RANSAC, pcl.SAC_LMEDS, pcl.SAC_MSAC, pcl.SAC_MLESAC,
     pcl.SAC_PROSAC])
 def test_every_method_fits_the_plane(tilted_plane, method):
+    if method == pcl.SAC_MLESAC and pcl.PCL_VERSION < (1, 12, 0):
+        pytest.skip("PCL 1.11's MLESAC weighs inliers wrongly")
     model = pcl.SampleConsensusModelPlane(tilted_plane)
     sac = pcl.SampleConsensus(model, method)
     assert sac.method == method

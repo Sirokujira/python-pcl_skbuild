@@ -130,9 +130,14 @@ def test_lzf_round_trip():
     assert pcl.lzf_compress(b"") == b""
 
 
-def _write_frame(directory, stamp, depth_mm, rgb, f=50.0):
+def _frame_name(i):
+    """As PCL's recorders name frames; before 1.13.1 it reads no other."""
+    return "frame_20121214T142255.81421%d" % i
+
+
+def _write_frame(directory, i, depth_mm, rgb, f=50.0):
     h, w = depth_mm.shape
-    base = directory / ("frame_%05d" % stamp)
+    base = directory / _frame_name(i)
     pcl.write_pclzf_depth(str(base) + "_depth.pclzf", depth_mm)
     pcl.write_pclzf_rgb(str(base) + "_rgb.pclzf", rgb)
     pcl.write_pclzf_parameters(str(base) + ".xml", f, f, w / 2.0, h / 2.0)
@@ -183,12 +188,24 @@ def test_image_grabber_reads_pclzf_frames(tmp_path):
 @pytest.mark.skipif(not pcl.have_png(), reason="this PCL writes no PNG")
 def test_image_grabber_reads_png_depth(tmp_path):
     for i, mm in enumerate((800, 1600)):
-        pcl.save_png(tmp_path / ("frame_%d_depth.png" % i),
+        pcl.save_png(tmp_path / (_frame_name(i) + "_depth.png"),
                      np.full((8, 10), mm, np.uint16))
     frames = pcl.ImageGrabber(tmp_path)
     frames.set_CameraIntrinsics(40.0, 40.0, 5.0, 4.0)
     assert len(frames) == 2
     assert np.allclose(frames[1].to_array()[:, 2], 1.6)
+
+
+@pytest.mark.skipif(not pcl.have_png(), reason="this PCL writes no PNG")
+def test_image_grabber_with_a_name_that_is_no_time(tmp_path):
+    pcl.save_png(tmp_path / "frame_0_depth.png",
+                 np.full((8, 10), 800, np.uint16))
+    frames = pcl.ImageGrabber(tmp_path)
+    if pcl.PCL_VERSION < (1, 13, 1):
+        with pytest.raises(ValueError, match="time stamp"):
+            frames[0]
+    else:
+        assert np.allclose(frames[0].to_array()[:, 2], 0.8)
 
 
 # --- debayering -------------------------------------------------------------------------
