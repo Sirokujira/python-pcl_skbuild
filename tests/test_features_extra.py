@@ -499,6 +499,42 @@ def test_multiscale_feature_persistence(sphere):
         persistence.set_DistanceMetric(99)
 
 
+@pytest.mark.parametrize("alpha", [0.8, 1.05])
+def test_multiscale_feature_persistence_matches_numpy(alpha):
+    ticks = np.linspace(0, 1, 21)
+    x, y = [v.ravel() for v in np.meshgrid(ticks, ticks)]
+    r = np.hypot(x - 0.5, y - 0.5)
+    bump = np.where(r < 0.2, 0.15 * np.cos(r / 0.2 * np.pi / 2), 0.0)
+    cloud = pcl.PointCloud(np.column_stack([x, y, bump]).astype(np.float32))
+    slope = np.where(r < 0.2, 0.15 * np.pi / 0.4
+                     * np.sin(r / 0.2 * np.pi / 2), 0.0) / np.maximum(r, 1e-9)
+    n = np.column_stack([slope * (x - 0.5), slope * (y - 0.5),
+                         np.ones_like(x), np.zeros_like(x)])
+    n[:, :3] /= np.linalg.norm(n[:, :3], axis=1, keepdims=True)
+    normals = pcl.PointCloud_Normal(n.astype(np.float32))
+
+    scales, at_scale = [0.12, 0.16, 0.2], []
+    for scale in scales:
+        fpfh = cloud.make_FPFHEstimation()
+        fpfh.set_InputNormals(normals)
+        fpfh.set_RadiusSearch(scale)
+        at_scale.append(np.asarray(fpfh.compute()))
+    mean = np.mean(np.vstack(at_scale), axis=0)
+    keep = np.ones(cloud.size, bool)
+    for features in at_scale:
+        d = np.linalg.norm(features - mean, axis=1)
+        keep &= d > alpha * np.sqrt(np.mean(d ** 2))
+
+    persistence = cloud.make_MultiscaleFeaturePersistence(normals)
+    persistence.set_ScalesVector(scales)
+    persistence.set_Alpha(alpha)
+    persistence.set_DistanceMetric(pcl.NORM_L2)
+    features, indices = persistence.determine_PersistentFeatures()
+    assert 0 < keep.sum() < cloud.size
+    assert indices.tolist() == np.flatnonzero(keep).tolist()
+    assert features == pytest.approx(at_scale[0][keep], abs=1e-3)
+
+
 # --- functions ---------------------------------------------------------------------------
 
 

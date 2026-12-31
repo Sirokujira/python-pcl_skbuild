@@ -144,6 +144,10 @@ job; for them the version bound was read in their sources, not run.
   normal (1.13): `WeighingNormals` and `SafeNormalCoherence`.
 - `vtk2mesh` dereferences the points of a failed read (1.12): the shim
   reads the file once itself first.
+- `MultiscaleFeaturePersistence` assigns past the end of a vector it only
+  reserved, tests no scale after the first and takes a sum for the mean
+  (1.13): restated in `feature_types.h`. GCC 13 got away with it, CI's
+  GCC 15 crashed -- run the floor with both.
 - `SAC_MLESAC` has a wrong inlier weight (1.12) and `ImageGrabber` reads
   no frame whose name holds no time stamp (1.13.1): documented, the
   latter as a ValueError.

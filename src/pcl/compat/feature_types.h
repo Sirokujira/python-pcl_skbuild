@@ -4,6 +4,7 @@
 // vector). See pxdgen/headers/pcl/compat/feature_types.h for the mirror.
 #pragma once
 
+#include <cmath>
 #include <list>
 #include <memory>
 #include <stdexcept>
@@ -115,6 +116,12 @@ inline void multiscaleInterestRegions(
     }
 }
 
+/// Points whose FPFH is further than alpha standard deviations from the
+/// mean feature at EVERY scale (pcl::MultiscaleFeaturePersistence).
+///
+/// Restated before PCL 1.13: there the class assigns past the end of an
+/// empty vector (undefined; a crash when built with GCC 15), never tests
+/// the scales after the first, and uses the features' sum as their mean.
 inline void persistentFPFH(
     const std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>>& cloud,
     const std::shared_ptr<pcl::PointCloud<pcl::Normal>>& normals,
@@ -126,6 +133,56 @@ inline void persistentFPFH(
     fpfh->setInputCloud(cloud);
     fpfh->setInputNormals(normals);
 
+#if PCL_VERSION_COMPARE(<, 1, 13, 0)
+    const auto norm = static_cast<pcl::NormType>(norm_type);
+    std::vector<std::vector<std::vector<float>>> features(scales.size());
+    std::vector<float> mean(33, 0.0f);
+    std::size_t total = 0;
+    for (std::size_t s = 0; s < scales.size(); ++s) {
+        pcl::PointCloud<pcl::FPFHSignature33> at_scale;
+        fpfh->setRadiusSearch(scales[s]);
+        fpfh->compute(at_scale);
+        if (s == 0) {
+            out_features = at_scale;
+        }
+        for (const auto& feature : at_scale) {
+            features[s].emplace_back(feature.histogram, feature.histogram + 33);
+            for (int k = 0; k < 33; ++k) {
+                mean[k] += feature.histogram[k];
+            }
+        }
+        total += at_scale.size();
+    }
+    for (auto& value : mean) {
+        value /= static_cast<float>(total > 0 ? total : 1);
+    }
+    std::vector<bool> persistent(out_features.size(), true);
+    for (auto& scale : features) {
+        std::vector<float> distance;
+        float sum = 0.0f;
+        for (auto& feature : scale) {
+            distance.push_back(pcl::selectNorm(feature, mean, 33, norm));
+            sum += distance.back() * distance.back();
+        }
+        const float deviation = std::sqrt(sum / static_cast<float>(scale.size()));
+        for (std::size_t i = 0; i < distance.size(); ++i) {
+            if (!(distance[i] > alpha * deviation)) {
+                persistent[i] = false;
+            }
+        }
+    }
+    pcl::PointCloud<pcl::FPFHSignature33> kept;
+    out_indices.clear();
+    for (std::size_t i = 0; i < persistent.size(); ++i) {
+        if (persistent[i]) {
+            kept.push_back(out_features[i]);
+            out_indices.push_back(static_cast<int>(i));
+        }
+    }
+    kept.header = cloud->header;
+    kept.is_dense = cloud->is_dense;
+    out_features = kept;
+#else
     pcl::MultiscaleFeaturePersistence<pcl::PointXYZ, pcl::FPFHSignature33> persistence;
     persistence.setInputCloud(cloud);
     persistence.setFeatureEstimator(fpfh);
@@ -137,6 +194,7 @@ inline void persistentFPFH(
     pcl::IndicesPtr indices(new pcl::Indices());
     persistence.determinePersistentFeatures(out_features, indices);
     out_indices.assign(indices->begin(), indices->end());
+#endif
 }
 
 }  // namespace pclcompat
