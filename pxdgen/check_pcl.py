@@ -197,8 +197,8 @@ class Unit:
     def enum(self, e, qualifier):
         prefix = qualifier + (f"{e.name}::" if e.is_scoped else "")
         for item in e.items:
-            # libclang reads 0 for an enumerator inside a class template
-            value = "" if item.value is None or "<" in qualifier else (
+            # no value: the generator leaves out what it cannot know
+            value = "" if item.value is None else (
                 f" static_assert((long long)({prefix}{item.name}) == "
                 f"(long long)({item.value}), \"another value\");")
             self.add(f"{prefix}{item.name}",
