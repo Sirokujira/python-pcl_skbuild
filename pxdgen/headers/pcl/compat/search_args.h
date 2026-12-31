@@ -2,6 +2,9 @@
 // src/pcl/compat/search_args.h.
 #pragma once
 
+#include <memory>
+
+#include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl/search/flann_search.h>
 #include <pcl/search/organized.h>
@@ -12,6 +15,12 @@ namespace pclcompat {
 void organizedCameraMatrix(
     const pcl::search::OrganizedNeighbor<pcl::PointXYZ>& search,
     float* out_matrix9);
+
+// OrganizedNeighbor::setInputCloud; false when the cloud is not organized
+// or does not fit a pinhole camera, on every PCL version.
+bool setOrganizedInput(
+    pcl::search::OrganizedNeighbor<pcl::PointXYZ>& search,
+    const std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>>& cloud);
 
 const int FLANN_INDEX_KDTREE_SINGLE = 0;
 const int FLANN_INDEX_KDTREE_MULTI = 1;

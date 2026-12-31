@@ -231,6 +231,10 @@ def test_farthest_point_sampling_spreads_out(blob):
     sampler = blob.make_FarthestPointSampling()
     sampler.set_Sample(50)
     sampler.set_Seed(7)
+    if pcl.PCL_VERSION < (1, 13, 0):
+        with pytest.raises(RuntimeError, match="1.13"):
+            sampler.filter()
+        return
     picked = sampler.filter()
     assert picked.size == 50
     indices = sampler.filter_indices()

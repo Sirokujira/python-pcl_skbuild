@@ -110,10 +110,10 @@ cdef extern from "pcl/point_types.h" namespace "pcl" nogil:
         float z
         float data[4]
         float scale
+        float size
         float angle
         float response
         int octave
-        float data_c[4]
 
     cdef struct Label:
         uint32_t label

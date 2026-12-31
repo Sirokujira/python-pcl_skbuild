@@ -10,8 +10,11 @@
 // call it directly.
 #pragma once
 
+#include <stdexcept>
+
 #include <pcl/filters/crop_box.h>
 #include <pcl/filters/frustum_culling.h>
+#include <pcl/pcl_config.h>
 #include <pcl/point_types.h>
 #include <pcl/segmentation/sac_segmentation.h>
 
@@ -54,6 +57,38 @@ inline void setFrustumCameraPose(pcl::FrustumCulling<pcl::PointXYZ>& culling,
     }
     culling.setCameraPose(m);
 }
+
+#if PCL_VERSION_COMPARE(>=, 1, 13, 0)
+inline void setFrustumHorizontalBounds(pcl::FrustumCulling<Point>& culling,
+                                       float left, float right) {
+    culling.setHorizontalFOV(left, right);
+}
+
+inline void setFrustumVerticalBounds(pcl::FrustumCulling<Point>& culling,
+                                     float lower, float upper) {
+    culling.setVerticalFOV(lower, upper);
+}
+#else
+/// Before 1.13 there is one angle, centred on the viewing direction.
+inline float symmetricAngle(float low, float high) {
+    if (!(low == -high && high > 0.0f)) {
+        throw std::runtime_error(
+            "a field of view with two different bounds needs PCL 1.13 or "
+            "newer; pass one symmetric angle");
+    }
+    return 2.0f * high;
+}
+
+inline void setFrustumHorizontalBounds(pcl::FrustumCulling<Point>& culling,
+                                       float left, float right) {
+    culling.setHorizontalFOV(symmetricAngle(left, right));
+}
+
+inline void setFrustumVerticalBounds(pcl::FrustumCulling<Point>& culling,
+                                     float lower, float upper) {
+    culling.setVerticalFOV(symmetricAngle(lower, upper));
+}
+#endif
 
 inline void setSegmentationAxis(pcl::SACSegmentation<Point>& seg,
                                 float x, float y, float z) {

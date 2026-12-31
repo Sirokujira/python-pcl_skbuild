@@ -4,14 +4,12 @@
 # distutils: language = c++
 
 from libcpp cimport bool
-from libcpp.memory cimport shared_ptr
 from libcpp.vector cimport vector
 from pcl.pxd.point_cloud cimport PointCloud
 
 cdef extern from "pcl/search/organized.h" namespace "pcl::search" nogil:
     cdef cppclass OrganizedNeighbor[PointT]:
         OrganizedNeighbor(bool sorted_results, float eps, unsigned int pyramid_level) except +
-        bool setInputCloud(const shared_ptr[PointCloud[PointT]]& cloud) except +
         bool isValid() except +
         int nearestKSearch(const PointT& p_q, int k, vector[int]& k_indices, vector[float]& k_sqr_distances) except +
         int radiusSearch(const PointT& p_q, double radius, vector[int]& k_indices, vector[float]& k_sqr_distances, unsigned int max_nn) except +

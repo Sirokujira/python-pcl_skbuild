@@ -31,7 +31,8 @@ PCL header paths (`cdef extern from "pcl/point_types.h"`). So:
 
 - regenerating pxd files needs no PCL install (works in CI and on any dev box)
 - compiling the extension uses the actual PCL headers/libraries, which
-  type-check every generated declaration
+  type-check every declaration a wrapper uses; `python pxdgen/check_pcl.py`
+  does the same for all of them, and CI runs it against PCL 1.11 to 1.15
 
 ## Build
 
@@ -58,7 +59,16 @@ $env:PCL_ROOT = "$env:MAMBA_ROOT_PREFIX\envs\pcl\Library"
 pip install .
 ```
 
-Keep `PCL_ROOT` set when *running* too: Python 3.8+ ignores PATH when
+On Linux, a PCL outside the system's library path (a conda-forge one, for
+instance) has to be findable at run time as well:
+`export LD_LIBRARY_PATH=$PCL_ROOT/lib`.
+
+Build for the instruction set PCL was built for: Eigen allocates memory
+differently with AVX on, and a mismatch crashes in the first filter. For
+conda-forge's PCL on a compiler that turns AVX on by itself (Ubuntu 26.04's
+amd64v3 variant) or with `-march=native`, set `CXXFLAGS=-march=x86-64`.
+
+Keep `PCL_ROOT` set when *running* too on Windows: Python 3.8+ ignores PATH when
 resolving an extension module's dependent DLLs, so `pcl/__init__.py`
 calls `os.add_dll_directory` on `%PCL_ROOT%\bin` (or each entry of
 `PCL_DLL_DIRS`) before the first extension import. A "DLL load failed"
@@ -506,6 +516,7 @@ and let PCL keep the loop — see [`bench/README.md`](bench/README.md).
 pip install "git+https://github.com/sirokujira/cppast2autopxd.git"
 python pxdgen/generate.py           # rewrites src/pcl/pxd/**/*.pxd
 python pxdgen/generate.py --check   # CI mode: fail if committed pxd is stale
+python pxdgen/check_pcl.py          # every declaration against the installed PCL
 ```
 
 `src/pcl/pxd/` mirrors PCL's own directory tree — a flat layout would

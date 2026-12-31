@@ -38,7 +38,8 @@ from pcl.pxd.point_types cimport (
     GASDSignature512, GASDSignature984, GRSDSignature21, MomentInvariants,
     PointXYZRGB)
 from pcl.pxd.compat.feature_types cimport (
-    Histogram153, Histogram90, setCRHCentroid)
+    Histogram153, Histogram90, setCRHCentroid, setGRSDPlaneRadius,
+    setGRSDSubdivisions)
 from pcl.pxd.features.principal_curvatures cimport (
     PrincipalCurvaturesEstimation as cPrincipalCurvaturesEstimation)
 from pcl.pxd.features.normal_3d_omp cimport (
@@ -1106,10 +1107,12 @@ cdef class GRSDEstimation:
         return self.me.getRadiusSearch()
 
     def set_NrSubdivisions(self, int count):
-        self.me.setNrSubdivisions(count)
+        """Subdivisions of RSD's distance range (PCL 1.13 or newer)."""
+        setGRSDSubdivisions(deref(self.me), count)
 
     def set_PlaneRadius(self, double radius):
-        self.me.setPlaneRadius(radius)
+        """Radius above which RSD calls a surface a plane (PCL 1.13 or newer)."""
+        setGRSDPlaneRadius(deref(self.me), radius)
 
     def compute(self):
         """Return the descriptor as a length-21 float32 array."""

@@ -14,9 +14,7 @@ cdef extern from "pcl/filters/frustum_culling.h" namespace "pcl" nogil:
         void filter(PointCloud[PointT]& output) except +
         void setNegative(bool negative) except +
         void setHorizontalFOV(float hfov) except +
-        void setHorizontalFOV(float fov_left_bound, float fov_right_bound) except +
         void setVerticalFOV(float vfov) except +
-        void setVerticalFOV(float fov_lower_bound, float fov_upper_bound) except +
         void setNearPlaneDistance(float np_dist) except +
         float getNearPlaneDistance() except +
         void setFarPlaneDistance(float fp_dist) except +

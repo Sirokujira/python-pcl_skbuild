@@ -5,9 +5,11 @@
 
 from libcpp.vector cimport vector
 from pcl.pxd.point_cloud cimport PointCloud
-from pcl.pxd.point_types cimport PointXYZ, PointXYZRGBA
+from pcl.pxd.point_types cimport PointXYZ, PointXYZRGBA, PointNormal
 from pcl.pxd.surface.bilateral_upsampling cimport BilateralUpsampling
+from pcl.pxd.surface.grid_projection cimport GridProjection
 from pcl.pxd.surface.organized_fast_mesh cimport OrganizedFastMesh
+from pcl.pxd.vertices cimport Vertices
 
 cdef extern from "pcl/compat/surface_args.h" namespace "pclcompat" nogil:
     const int ORGANIZED_MESH_TRIANGLE_RIGHT_CUT
@@ -19,6 +21,8 @@ cdef extern from "pcl/compat/surface_args.h" namespace "pclcompat" nogil:
     const int ORGANIZED_MESH_QUAD_MESH
 
     void setOrganizedMeshTriangulation(OrganizedFastMesh[PointXYZ]& mesh, int type) except +
+
+    void gridProjection(GridProjection[PointNormal]& mesher, PointCloud[PointNormal]& points, vector[Vertices]& polygons) except +
 
     void setBilateralProjection(BilateralUpsampling[PointXYZRGBA, PointXYZRGBA]& filter, const float* matrix9) except +
 

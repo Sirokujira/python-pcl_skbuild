@@ -17,6 +17,10 @@ python pxdgen/generate.py --check      # verify committed pxd not stale
 python pxdgen/generate.py --backend cppast   # same config through the C++ tool,
                                              # to diff the two backends (no --check)
 
+# every generated declaration against the installed PCL's headers
+# (no built extension needed; --include DIR for another PCL)
+python pxdgen/check_pcl.py
+
 # tests that run WITHOUT PCL installed (always run these)
 pytest tests/test_pxd_pipeline.py -v
 

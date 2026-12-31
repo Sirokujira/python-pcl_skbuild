@@ -57,7 +57,7 @@ from pcl.pxd.compat.texture_args cimport textureWithCameras
 from pcl.pxd.compat.surface_args cimport (
     ORGANIZED_MESH_QUAD_MESH, ORGANIZED_MESH_TRIANGLE_ADAPTIVE_CUT,
     ORGANIZED_MESH_TRIANGLE_LEFT_CUT, ORGANIZED_MESH_TRIANGLE_RIGHT_CUT,
-    earClipping, removeUnusedVertices, setBilateralProjection,
+    earClipping, gridProjection, removeUnusedVertices, setBilateralProjection,
     setOrganizedMeshTriangulation)
 from pcl._pointtypes cimport (
     PointCloud_PointXYZRGBA, wrap_normal_cloud, wrap_xyzrgba_cloud)
@@ -1121,7 +1121,7 @@ cdef class GridProjection:
         cdef vector[Vertices] polygons
         cdef cGridProjection[PointNormal]* mesher = self.me
         with nogil:
-            mesher.reconstruct(deref(out), polygons)
+            gridProjection(deref(mesher), deref(out), polygons)
         return wrap_pointnormal_cloud(holder), _polygon_list(polygons)
 
 

@@ -283,6 +283,10 @@ cdef class SampleConsensus:
     but does stop; expect a poor model unless the data is nearly
     outlier-free. PCL 1.15 pre-tests a single point by default, and both
     then fit as RANSAC does (``pcl.PCL_VERSION`` says which applies).
+
+    PCL 1.11's SAC_MLESAC weighs the inliers with a wrong Gaussian (it
+    multiplies by the variance instead of dividing) and returns poor
+    models; 1.12 fixed it.
     """
 
     cdef shared_ptr[cSac[PointXYZ]] thisptr

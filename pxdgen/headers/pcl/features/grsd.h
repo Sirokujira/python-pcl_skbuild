@@ -3,6 +3,8 @@
 // Global RSD: one 21-bin descriptor for a whole cloud from the
 // distribution of its RSD surface types. Needs normals and a radius
 // (which doubles as the voxel width).
+// setNrSubdivisions / setPlaneRadius arrived in PCL 1.13; reach them
+// through compat/feature_types.h.
 // See filters/voxel_grid.h for why the inherited methods are flattened.
 #pragma once
 
@@ -24,8 +26,6 @@ public:
 
     void setRadiusSearch(double radius);
     double getRadiusSearch() const;
-    void setNrSubdivisions(int nr_subdiv);
-    void setPlaneRadius(double plane_radius);
 };
 
 }  // namespace pcl

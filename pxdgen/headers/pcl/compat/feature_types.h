@@ -11,6 +11,7 @@
 
 #include <pcl/Vertices.h>
 #include <pcl/features/crh.h>
+#include <pcl/features/grsd.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 
@@ -76,6 +77,17 @@ public:
 void setCRHCentroid(
     pcl::CRHEstimation<pcl::PointXYZ, pcl::Normal, Histogram90>& estimator,
     float x, float y, float z);
+
+// GRSDEstimation::setNrSubdivisions / setPlaneRadius; they throw before
+// PCL 1.13, which has neither.
+void setGRSDSubdivisions(
+    pcl::GRSDEstimation<pcl::PointXYZ, pcl::Normal, pcl::GRSDSignature21>&
+        estimator,
+    int count);
+void setGRSDPlaneRadius(
+    pcl::GRSDEstimation<pcl::PointXYZ, pcl::Normal, pcl::GRSDSignature21>&
+        estimator,
+    double radius);
 
 // pcl::computeApproximateNormals: per-vertex normals of a mesh, averaged
 // from the faces around each vertex.

@@ -213,14 +213,12 @@ struct PointWithScale {
         float data[4];
     };
     union {
-        struct {
-            float scale;
-            float angle;
-            float response;
-            int octave;
-        };
-        float data_c[4];
+        float scale;
+        float size;
     };
+    float angle;
+    float response;
+    int octave;
 };
 
 // A per-point label (OrganizedMultiPlaneSegmentation output).

@@ -481,6 +481,11 @@ cdef class ImageGrabber:
     Kinect's). `pclzf_mode` reads ``*depth*.pclzf`` / ``*rgb*.pclzf``
     plus one camera-parameters XML per frame, as PCL's recorders write
     them (see `write_pclzf_depth` and friends).
+
+    PCL takes a frame's time stamp from a file name of the form
+    ``frame_20121214T142255.814212_depth.png``. Before PCL 1.13.1 a name
+    that starts with ``frame_`` and has something else there cannot be
+    read at all: indexing raises ValueError.
     """
 
     cdef ImageSequence* me
@@ -507,8 +512,13 @@ cdef class ImageGrabber:
         cdef shared_ptr[cPointCloud[PointXYZRGBA]] holder
         holder.reset(new cPointCloud[PointXYZRGBA]())
         cdef cPointCloud[PointXYZRGBA]* out = holder.get()
-        with nogil:
-            self.me.frame(index, deref(out))
+        try:
+            with nogil:
+                self.me.frame(index, deref(out))
+        except TypeError as e:     # boost::bad_lexical_cast
+            raise ValueError(
+                "PCL before 1.13.1 needs an ISO time stamp in the file name, "
+                "as in frame_20121214T142255.814212_depth.png") from e
         return wrap_xyzrgba_cloud(holder)
 
     def set_CameraIntrinsics(self, double fx, double fy, double cx, double cy):

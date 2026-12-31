@@ -32,7 +32,8 @@ src/pcl/*.pyx                 手書きの Cython ラッパークラス
 
 - pxd の再生成に PCL のインストールは不要です(CI でも、どの開発環境でも動きます)
 - 拡張モジュールのコンパイルには本物の PCL ヘッダーとライブラリを使うので、
-  生成された宣言はすべてそこで型チェックされます
+  ラッパーが使う宣言はそこで型チェックされます。使っていないものも含む全宣言は
+  `python pxdgen/check_pcl.py` で確認でき、CI では PCL 1.11〜1.15 に対して実行します
 
 ## ビルド
 
@@ -59,7 +60,15 @@ $env:PCL_ROOT = "$env:MAMBA_ROOT_PREFIX\envs\pcl\Library"
 pip install .
 ```
 
-*実行時*も `PCL_ROOT` を設定したままにしてください。Python 3.8 以降は、
+Linux で PCL がシステムのライブラリパスの外にある場合(conda-forge のものなど)は、
+実行時にも見つけられるようにします: `export LD_LIBRARY_PATH=$PCL_ROOT/lib`
+
+ビルドは PCL と同じ命令セットで行ってください。AVX の有無で Eigen のメモリ確保方法が
+変わるため、食い違うと最初のフィルター処理でクラッシュします。conda-forge の PCL を、
+AVX を既定で使うコンパイラ(Ubuntu 26.04 の amd64v3 版)や `-march=native` で使う場合は、
+`CXXFLAGS=-march=x86-64` を設定します。
+
+Windows では*実行時*も `PCL_ROOT` を設定したままにしてください。Python 3.8 以降は、
 拡張モジュールが依存する DLL を探すときに PATH を見ません。そのため
 `pcl/__init__.py` は、最初の拡張モジュールを import する前に
 `%PCL_ROOT%\bin`(または `PCL_DLL_DIRS` の各エントリ)に対して
@@ -494,6 +503,7 @@ def total_x(PointCloud cloud):
 pip install "git+https://github.com/sirokujira/cppast2autopxd.git"
 python pxdgen/generate.py           # src/pcl/pxd/**/*.pxd を書き直す
 python pxdgen/generate.py --check   # CI 用: コミット済みの pxd が古ければ失敗する
+python pxdgen/check_pcl.py          # 全宣言をインストール済みの PCL と照合する
 ```
 
 `src/pcl/pxd/` は PCL 自身のディレクトリ構成をそのまま写しています。PCL には

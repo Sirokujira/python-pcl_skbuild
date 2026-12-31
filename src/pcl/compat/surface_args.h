@@ -15,6 +15,8 @@
 //   own and the result checked: every triangle must face the same way as
 //   the polygon (Newell normal) and their areas must sum to the
 //   polygon's. A wrong answer is reported instead of returned.
+// - GridProjection scales an input wider than 1 down to 1, and before PCL
+//   1.13 leaves the mesh that size.
 #pragma once
 
 #include <cstddef>
@@ -24,17 +26,36 @@
 #include <vector>
 
 #include <pcl/PolygonMesh.h>
+#include <pcl/common/common.h>
 #include <pcl/conversions.h>
+#include <pcl/pcl_config.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl/surface/bilateral_upsampling.h>
 #include <pcl/surface/ear_clipping.h>
+#include <pcl/surface/grid_projection.h>
 #include <pcl/surface/organized_fast_mesh.h>
 #include <pcl/surface/simplification_remove_unused_vertices.h>
 
 #include "pcl/compat/mesh_args.h"
 
 namespace pclcompat {
+
+inline void gridProjection(pcl::GridProjection<pcl::PointNormal>& mesher,
+                           pcl::PointCloud<pcl::PointNormal>& points,
+                           std::vector<pcl::Vertices>& polygons) {
+    mesher.reconstruct(points, polygons);
+#if PCL_VERSION_COMPARE(<, 1, 13, 0)
+    Eigen::Vector4f low, high;
+    pcl::getMinMax3D(*mesher.getInputCloud(), low, high);
+    const float scale = (high - low).head<3>().maxCoeff();
+    if (scale > 1.0f) {
+        for (auto& point : points) {
+            point.getVector3fMap() *= scale;
+        }
+    }
+#endif
+}
 
 using OrganizedMesh = pcl::OrganizedFastMesh<pcl::PointXYZ>;
 
