@@ -10,11 +10,11 @@ from pcl.pxd.point_cloud cimport PointCloud
 cdef extern from "pcl/keypoints/harris_3d.h" namespace "pcl" nogil:
     cdef cppclass HarrisKeypoint3D[PointInT, PointOutT]:
         enum ResponseMethod:
-            HARRIS = 0
-            NOBLE = 0
-            LOWE = 0
-            TOMASI = 0
-            CURVATURE = 0
+            HARRIS = 1
+            NOBLE
+            LOWE
+            TOMASI
+            CURVATURE
         HarrisKeypoint3D() except +
         HarrisKeypoint3D(ResponseMethod method, float radius, float threshold) except +
         void setInputCloud(const shared_ptr[PointCloud[PointInT]]& cloud) except +
