@@ -63,6 +63,11 @@ On Linux, a PCL outside the system's library path (a conda-forge one, for
 instance) has to be findable at run time as well:
 `export LD_LIBRARY_PATH=$PCL_ROOT/lib`.
 
+Build for the instruction set PCL was built for: Eigen allocates memory
+differently with AVX on, and a mismatch crashes in the first filter. For
+conda-forge's PCL on a compiler that turns AVX on by itself (Ubuntu 26.04's
+amd64v3 variant) or with `-march=native`, set `CXXFLAGS=-march=x86-64`.
+
 Keep `PCL_ROOT` set when *running* too on Windows: Python 3.8+ ignores PATH when
 resolving an extension module's dependent DLLs, so `pcl/__init__.py`
 calls `os.add_dll_directory` on `%PCL_ROOT%\bin` (or each entry of

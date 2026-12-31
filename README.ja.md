@@ -63,6 +63,11 @@ pip install .
 Linux で PCL がシステムのライブラリパスの外にある場合(conda-forge のものなど)は、
 実行時にも見つけられるようにします: `export LD_LIBRARY_PATH=$PCL_ROOT/lib`
 
+ビルドは PCL と同じ命令セットで行ってください。AVX の有無で Eigen のメモリ確保方法が
+変わるため、食い違うと最初のフィルター処理でクラッシュします。conda-forge の PCL を、
+AVX を既定で使うコンパイラ(Ubuntu 26.04 の amd64v3 版)や `-march=native` で使う場合は、
+`CXXFLAGS=-march=x86-64` を設定します。
+
 Windows では*実行時*も `PCL_ROOT` を設定したままにしてください。Python 3.8 以降は、
 拡張モジュールが依存する DLL を探すときに PATH を見ません。そのため
 `pcl/__init__.py` は、最初の拡張モジュールを import する前に

@@ -153,6 +153,11 @@ solves G x = B with G = 0, which Eigen 3.3 answers with NaN and 3.4 with
 0. `LUMGraph::compute` runs one iteration at a time and keeps the last
 finite poses.
 
+That job sets `CXXFLAGS=-march=x86-64`. The runner's Ubuntu is the
+amd64v3 variant, where AVX is on by default; Eigen then uses its own
+aligned malloc, conda-forge's PCL (no AVX) uses plain free, and the first
+`filter()` segfaults. Reproduced with `-march=x86-64-v3`.
+
 The header audit: every PCL header an `extern_from` or a shim `#include`
 names was looked up at the `pcl-1.11.0` tag. Two are newer, both 1.13: `farthest_point_sampling.h`
 and `sac_model_ellipse3d.h`. Both sit behind rung 4 —
