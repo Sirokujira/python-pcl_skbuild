@@ -7,8 +7,9 @@ from libcpp cimport bool
 from libcpp.memory cimport shared_ptr
 from libcpp.vector cimport vector
 from pcl.pxd.features.crh cimport CRHEstimation
+from pcl.pxd.features.grsd cimport GRSDEstimation
 from pcl.pxd.point_cloud cimport PointCloud
-from pcl.pxd.point_types cimport PointXYZ, PointXYZRGB, Normal, FPFHSignature33
+from pcl.pxd.point_types cimport PointXYZ, PointXYZRGB, Normal, FPFHSignature33, GRSDSignature21
 from pcl.pxd.vertices cimport Vertices
 
 cdef extern from "pcl/compat/feature_types.h" namespace "pclcompat" nogil:
@@ -51,6 +52,10 @@ cdef extern from "pcl/compat/feature_types.h" namespace "pclcompat" nogil:
         void setGeometricValidation(bool validate) except +
 
     void setCRHCentroid(CRHEstimation[PointXYZ, Normal, Histogram90]& estimator, float x, float y, float z) except +
+
+    void setGRSDSubdivisions(GRSDEstimation[PointXYZ, Normal, GRSDSignature21]& estimator, int count) except +
+
+    void setGRSDPlaneRadius(GRSDEstimation[PointXYZ, Normal, GRSDSignature21]& estimator, double radius) except +
 
     void approximateNormals(const PointCloud[PointXYZ]& cloud, const vector[Vertices]& polygons, PointCloud[Normal]& normals) except +
 

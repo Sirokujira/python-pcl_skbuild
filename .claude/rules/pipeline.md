@@ -104,18 +104,33 @@ Never use Cython `IF` / `DEF` for version branching (deprecated in Cython
 3.0), and never duplicate a pxd or pyx per version — that is the
 maintenance trap this pipeline exists to avoid.
 
-CI builds whatever each runner's package manager ships -- 1.14 until
-Ubuntu 26.04 became `ubuntu-latest` with 1.15.1 -- never 1.11, so the
-floor is checked by audit: every PCL header
-an `extern_from` or a shim `#include` names was looked up at the
-`pcl-1.11.0` tag. Two are newer, both 1.13: `farthest_point_sampling.h`
+`pxdgen/check_pcl.py` compiles a use of EVERY generated declaration --
+method, constructor, field, function, enumerator -- against a real PCL
+(`-fsyntax-only`, about a minute), so a mirror header that claims a name
+PCL lacks is found without a wrapper calling it.
+`tests/test_pxd_real_pcl.py` runs it in every Linux / macOS build job.
+A template is instantiated with the arguments the wrappers use; when a
+new class needs others, add them to `INSTANTIATIONS` there. It checks
+names and types, not the bodies of the shims or of PCL's own templates:
+only a build does that.
+
+CI's `build / PCL 1.11` job builds and tests against conda-forge's
+1.11.1, the floor; the others use what the runner ships (1.14, 1.15).
+Before that job existed the floor was only audited by header, and four
+modules did not compile there: GRSD's two RSD settings and
+FrustumCulling's two-bound angles are 1.13,
+`OrganizedNeighbor::setInputCloud` returns void before 1.14 (and leaves
+the previous cloud's camera in place when it fails, which
+`setOrganizedInput` clears), and 1.11's `getMeanPointDensity` without
+indices does not compile at all.
+
+The header audit: every PCL header an `extern_from` or a shim `#include`
+names was looked up at the `pcl-1.11.0` tag. Two are newer, both 1.13: `farthest_point_sampling.h`
 and `sac_model_ellipse3d.h`. Both sit behind rung 4 —
 `pclcompat::FarthestPointSampler` (`filter()` throws before 1.13) and
 `SAC_MODEL_ELLIPSE3D` (-1 before 1.13) — and both shims were compiled
-with `PCL_VERSION` forced to 1.12 to prove the fallback builds. Re-run
-the audit when a batch adds headers; it checks headers, not every
-symbol in them. The recognition / stereo batch added twelve (CRH
-alignment, trimmed ICP, ObjRecRANSAC, occlusion reasoning, ISM,
+with `PCL_VERSION` forced to 1.12 to prove the fallback builds. The
+recognition / stereo batch added twelve (CRH alignment, trimmed ICP, ObjRecRANSAC, occlusion reasoning, ISM,
 LineRGBD, DOTMOD and its modality, the three stereo headers, FPFH's
 impl): all at 1.11 with the signatures the shims call. So were the
 extras' three (`agast_2d.h`, `texture_mapping.h`, the `.pclzf`

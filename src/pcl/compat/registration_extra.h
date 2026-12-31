@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -679,8 +680,12 @@ void prepareFpcs(RegT& reg, const pcl::PointCloud<pcl::PointXYZ>::ConstPtr& sour
                                    box.hi[2] - box.lo[2]);
     double tolerance = delta;
     if (normalize) {
+        // The overload without indices does not compile in PCL 1.11
+        // (`cloud.size()` on a shared_ptr).
+        pcl::Indices all(target->size());
+        std::iota(all.begin(), all.end(), 0);
         tolerance *= pcl::getMeanPointDensity<pcl::PointXYZ>(
-            target, static_cast<float>(0.05 * size));
+            target, all, static_cast<float>(0.05 * size));
     }
     const double points = static_cast<double>(source->size());
     const int asked = reg.getNumberOfSamples();

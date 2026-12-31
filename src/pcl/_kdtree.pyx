@@ -25,7 +25,8 @@ from pcl.pxd.kdtree.kdtree_flann cimport KdTreeFLANN as cKdTreeFLANN
 from pcl.pxd.search.organized cimport OrganizedNeighbor as cOrganizedNeighbor
 from pcl.pxd.search.brute_force cimport BruteForce as cBruteForce
 from pcl.pxd.search.flann_search cimport FlannSearch as cFlannSearch
-from pcl.pxd.compat.search_args cimport newFlannSearch, organizedCameraMatrix
+from pcl.pxd.compat.search_args cimport (
+    newFlannSearch, organizedCameraMatrix, setOrganizedInput)
 cimport pcl.pxd.compat.search_args as sa
 
 from pcl.pxd.compat.input_checks cimport isFinitePoint, requirePoints
@@ -255,7 +256,7 @@ cdef class OrganizedNeighbor:
             raise ValueError(
                 "OrganizedNeighbor needs an organized cloud (height > 1); "
                 "build one with PointCloud.from_organized_array")
-        if not self.me.setInputCloud(pc.thisptr_shared):
+        if not setOrganizedInput(deref(self.me), pc.thisptr_shared):
             self.has_input = False
             raise ValueError(
                 "the cloud does not fit a pinhole camera (PCL could not "

@@ -193,6 +193,29 @@ def test_frustum_culling_pose_moves_the_camera():
     assert frustum.filter().size == 0
 
 
+def test_frustum_culling_takes_two_bounds_per_direction():
+    cloud = pcl.PointCloud(np.array(
+        [[5, 1, 0], [5, -1, 0], [5, 0, 1], [5, 0, -1]], dtype=np.float32))
+    frustum = cloud.make_FrustumCulling()
+    frustum.set_CameraPose(np.eye(4, dtype=np.float32))
+    frustum.set_NearPlaneDistance(0.5)
+    frustum.set_FarPlaneDistance(20.0)
+    frustum.set_HorizontalFOV(-30, 30)      # the same as set_...FOV(60)
+    frustum.set_VerticalFOV(-30, 30)
+    assert frustum.filter().size == 4
+    if pcl.PCL_VERSION < (1, 13, 0):
+        with pytest.raises(RuntimeError, match="1.13"):
+            frustum.set_HorizontalFOV(-30, 5)
+        with pytest.raises(RuntimeError, match="1.13"):
+            frustum.set_VerticalFOV(-30, 5)
+        return
+    # 1 / 5 is 11 degrees: one side falls outside each time
+    frustum.set_HorizontalFOV(-30, 5)
+    assert frustum.filter().size == 3
+    frustum.set_VerticalFOV(-30, 5)
+    assert frustum.filter().size == 2
+
+
 # --- MedianFilter ---------------------------------------------------------
 
 def test_median_filter_flattens_a_spike_in_an_organized_cloud():

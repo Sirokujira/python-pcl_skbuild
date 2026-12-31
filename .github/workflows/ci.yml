@@ -115,7 +115,7 @@ jobs:
           sudo apt-get update
           # PCL 1.15's outofcore headers include cJSON's, which
           # libpcl-dev does not depend on (see CMakeLists.txt)
-          sudo apt-get install -y libpcl-dev libcjson-dev
+          sudo apt-get install -y libpcl-dev libcjson-dev clang
       - name: Install PCL — macOS
         if: runner.os == 'macOS'
         run: brew install pcl
@@ -131,10 +131,46 @@ jobs:
       # only where PCL has VTK -- every runner's does), so import them all
       # first: a module that failed to build or load fails the job
       # instead of turning into skipped tests. -ra lists what was skipped.
+      # cppast2autopxd is for test_pxd_real_pcl.py, which compiles a use of
+      # every generated declaration against this runner's PCL.
       - name: Run runtime tests
         run: |
-          pip install pytest
+          pip install pytest "git+https://github.com/sirokujira/cppast2autopxd.git"
           python -c "import pcl, pcl._vtk_mesh, pcl._outofcore"
+          pytest tests/ -v -ra --ignore=tests/test_pxd_pipeline.py
+
+  # The oldest supported PCL. No runner's package manager has it, and while
+  # nothing built against it, four of the modules did not compile.
+  build-oldest-pcl:
+    name: build / PCL 1.11
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install PCL 1.11 (prebuilt, conda-forge)
+        uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: pcl
+          create-args: >-
+            -c conda-forge
+            pcl=1.11.1
+            eigen=3.3
+            boost-cpp
+      - name: Build package
+        run: |
+          echo "PCL_ROOT=$MAMBA_ROOT_PREFIX/envs/pcl" >> "$GITHUB_ENV"
+          export PCL_ROOT="$MAMBA_ROOT_PREFIX/envs/pcl"
+          CMAKE_PREFIX_PATH="$PCL_ROOT" pip install -v .
+      - name: Run runtime tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+          pip install pytest "git+https://github.com/sirokujira/cppast2autopxd.git"
+          python -c "import pcl; assert pcl.PCL_VERSION[:2] == (1, 11), pcl.PCL_VERSION"
           pytest tests/ -v -ra --ignore=tests/test_pxd_pipeline.py
 
   # The Windows build is its own job rather than a matrix entry: PCL via

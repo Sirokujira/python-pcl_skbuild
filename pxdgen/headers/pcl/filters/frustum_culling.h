@@ -23,9 +23,7 @@ public:
     void setNegative(bool negative);
 
     void setHorizontalFOV(float hfov);
-    void setHorizontalFOV(float fov_left_bound, float fov_right_bound);
     void setVerticalFOV(float vfov);
-    void setVerticalFOV(float fov_lower_bound, float fov_upper_bound);
     void setNearPlaneDistance(float np_dist);
     float getNearPlaneDistance() const;
     void setFarPlaneDistance(float fp_dist);

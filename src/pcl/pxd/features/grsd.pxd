@@ -14,5 +14,3 @@ cdef extern from "pcl/features/grsd.h" namespace "pcl" nogil:
         void compute(PointCloud[PointOutT]& output) except +
         void setRadiusSearch(double radius) except +
         double getRadiusSearch() except +
-        void setNrSubdivisions(int nr_subdiv) except +
-        void setPlaneRadius(double plane_radius) except +

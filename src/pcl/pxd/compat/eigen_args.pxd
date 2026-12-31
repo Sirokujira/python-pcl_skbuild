@@ -20,6 +20,10 @@ cdef extern from "pcl/compat/eigen_args.h" namespace "pclcompat" nogil:
 
     void setFrustumCameraPose(FrustumCulling[PointXYZ]& culling, const float* matrix16) except +
 
+    void setFrustumHorizontalBounds(FrustumCulling[PointXYZ]& culling, float left, float right) except +
+
+    void setFrustumVerticalBounds(FrustumCulling[PointXYZ]& culling, float lower, float upper) except +
+
     void setSegmentationAxis(SACSegmentation[PointXYZ]& seg, float x, float y, float z) except +
 
     void setSegmentationAxis(SACSegmentationFromNormals[PointXYZ, Normal]& seg, float x, float y, float z) except +

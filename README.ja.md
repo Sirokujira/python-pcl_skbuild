@@ -32,7 +32,8 @@ src/pcl/*.pyx                 手書きの Cython ラッパークラス
 
 - pxd の再生成に PCL のインストールは不要です(CI でも、どの開発環境でも動きます)
 - 拡張モジュールのコンパイルには本物の PCL ヘッダーとライブラリを使うので、
-  生成された宣言はすべてそこで型チェックされます
+  ラッパーが使う宣言はそこで型チェックされます。使っていないものも含む全宣言は
+  `python pxdgen/check_pcl.py` で確認でき、CI では PCL 1.11〜1.15 に対して実行します
 
 ## ビルド
 
@@ -494,6 +495,7 @@ def total_x(PointCloud cloud):
 pip install "git+https://github.com/sirokujira/cppast2autopxd.git"
 python pxdgen/generate.py           # src/pcl/pxd/**/*.pxd を書き直す
 python pxdgen/generate.py --check   # CI 用: コミット済みの pxd が古ければ失敗する
+python pxdgen/check_pcl.py          # 全宣言をインストール済みの PCL と照合する
 ```
 
 `src/pcl/pxd/` は PCL 自身のディレクトリ構成をそのまま写しています。PCL には

@@ -71,7 +71,8 @@ from pcl.pxd.filters.median_filter cimport MedianFilter as cMedianFilter
 from pcl.pxd.filters.bilateral cimport BilateralFilter as cBilateralFilter
 from pcl.pxd.filters.model_outlier_removal cimport (
     ModelOutlierRemoval as cModelOutlierRemoval)
-from pcl.pxd.compat.eigen_args cimport setFrustumCameraPose
+from pcl.pxd.compat.eigen_args cimport (
+    setFrustumCameraPose, setFrustumHorizontalBounds, setFrustumVerticalBounds)
 cimport pcl.pxd.sample_consensus.model_types as model_types
 from pcl._params cimport positive
 from pcl._pointtypes cimport (
@@ -1153,19 +1154,21 @@ cdef class FrustumCulling:
 
     def set_HorizontalFOV(self, float fov, right=None):
         """Horizontal field of view in degrees, either one symmetric
-        angle or (left, right) bounds."""
+        angle or (left, right) bounds (two different ones need PCL
+        1.13 or newer)."""
         if right is None:
             self.me.setHorizontalFOV(fov)
         else:
-            self.me.setHorizontalFOV(fov, <float> right)
+            setFrustumHorizontalBounds(deref(self.me), fov, <float> right)
 
     def set_VerticalFOV(self, float fov, upper=None):
         """Vertical field of view in degrees, either one symmetric angle
-        or (lower, upper) bounds."""
+        or (lower, upper) bounds (two different ones need PCL 1.13 or
+        newer)."""
         if upper is None:
             self.me.setVerticalFOV(fov)
         else:
-            self.me.setVerticalFOV(fov, <float> upper)
+            setFrustumVerticalBounds(deref(self.me), fov, <float> upper)
 
     def set_NearPlaneDistance(self, float distance):
         self.me.setNearPlaneDistance(distance)

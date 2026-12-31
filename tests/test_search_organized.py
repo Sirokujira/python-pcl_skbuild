@@ -73,3 +73,14 @@ def test_organized_neighbor_refuses_non_camera_clouds():
         pcl.OrganizedNeighbor(scrambled)
     with pytest.raises(RuntimeError):
         pcl.OrganizedNeighbor().nearest_k_search_for_cloud(_camera_cloud())
+
+
+def test_organized_neighbor_does_not_keep_the_previous_camera():
+    search = pcl.OrganizedNeighbor(_camera_cloud())
+    noise = np.random.default_rng(0).random((H, W, 3), dtype=np.float32)
+    cloud = pcl.PointCloud()
+    cloud.from_organized_array(noise)
+    with pytest.raises(ValueError, match="pinhole"):
+        search.set_InputCloud(cloud)
+    search.set_InputCloud(_camera_cloud())
+    assert search.get_CameraMatrix()[0, 0] == pytest.approx(F, rel=0.05)

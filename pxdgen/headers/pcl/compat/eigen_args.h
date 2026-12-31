@@ -24,6 +24,13 @@ void setCropBoxRotation(pcl::CropBox<pcl::PointXYZ>& box,
 void setFrustumCameraPose(pcl::FrustumCulling<pcl::PointXYZ>& culling,
                           const float* matrix16);
 
+// The two-bound setHorizontalFOV / setVerticalFOV, which arrived in PCL
+// 1.13; before that, bounds that are not symmetric throw.
+void setFrustumHorizontalBounds(pcl::FrustumCulling<pcl::PointXYZ>& culling,
+                                float left, float right);
+void setFrustumVerticalBounds(pcl::FrustumCulling<pcl::PointXYZ>& culling,
+                              float lower, float upper);
+
 void setSegmentationAxis(pcl::SACSegmentation<pcl::PointXYZ>& seg,
                          float x, float y, float z);
 void setSegmentationAxis(

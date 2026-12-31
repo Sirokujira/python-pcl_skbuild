@@ -3,8 +3,12 @@
 // picks its index through creator classes nested in the template.
 #pragma once
 
-#include <pcl/point_types.h>
+#include <memory>
 #include <stdexcept>
+
+#include <pcl/pcl_config.h>
+#include <pcl/point_cloud.h>
+#include <pcl/point_types.h>
 
 #include <pcl/search/flann_search.h>
 #include <pcl/search/organized.h>
@@ -22,6 +26,35 @@ inline void organizedCameraMatrix(
         }
     }
 }
+
+using OrganizedSearch = pcl::search::OrganizedNeighbor<pcl::PointXYZ>;
+
+/// setInputCloud returns whether the camera fits only from PCL 1.14 on.
+/// Before, it logs and leaves the matrices of the PREVIOUS cloud in place,
+/// so isValid() answers for that one: clear them first and it answers for
+/// this one.
+#if PCL_VERSION_COMPARE(>=, 1, 14, 0)
+inline bool setOrganizedInput(
+    OrganizedSearch& search,
+    const std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>>& cloud) {
+    return search.setInputCloud(cloud);
+}
+#else
+struct OrganizedMatrices : OrganizedSearch {
+    static void clear(OrganizedSearch& search) {
+        (search.*(&OrganizedMatrices::KR_)).setZero();
+        (search.*(&OrganizedMatrices::KR_KRT_)).setZero();
+    }
+};
+
+inline bool setOrganizedInput(
+    OrganizedSearch& search,
+    const std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>>& cloud) {
+    OrganizedMatrices::clear(search);
+    search.setInputCloud(cloud);
+    return search.isValid();
+}
+#endif
 
 const int FLANN_INDEX_KDTREE_SINGLE = 0;  // one kd-tree (PCL's default)
 const int FLANN_INDEX_KDTREE_MULTI = 1;   // `trees` randomized kd-trees

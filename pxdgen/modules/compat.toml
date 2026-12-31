@@ -253,8 +253,9 @@ output = "../src/pcl/pxd/compat/feature_types.pxd"
 namespaces = ["pclcompat"]
 extra_cimports = [
     "from pcl.pxd.point_cloud cimport PointCloud",
-    "from pcl.pxd.point_types cimport PointXYZ, PointXYZRGB, Normal, FPFHSignature33",
+    "from pcl.pxd.point_types cimport PointXYZ, PointXYZRGB, Normal, FPFHSignature33, GRSDSignature21",
     "from pcl.pxd.features.crh cimport CRHEstimation",
+    "from pcl.pxd.features.grsd cimport GRSDEstimation",
     "from pcl.pxd.vertices cimport Vertices",
 ]
 
@@ -313,6 +314,7 @@ output = "../src/pcl/pxd/compat/search_args.pxd"
 namespaces = ["pclcompat"]
 extra_cimports = [
     "from pcl.pxd.point_types cimport PointXYZ",
+    "from pcl.pxd.point_cloud cimport PointCloud",
     "from pcl.pxd.search.organized cimport OrganizedNeighbor",
     "from pcl.pxd.search.flann_search cimport FlannSearch",
 ]

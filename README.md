@@ -31,7 +31,8 @@ PCL header paths (`cdef extern from "pcl/point_types.h"`). So:
 
 - regenerating pxd files needs no PCL install (works in CI and on any dev box)
 - compiling the extension uses the actual PCL headers/libraries, which
-  type-check every generated declaration
+  type-check every declaration a wrapper uses; `python pxdgen/check_pcl.py`
+  does the same for all of them, and CI runs it against PCL 1.11 to 1.15
 
 ## Build
 
@@ -506,6 +507,7 @@ and let PCL keep the loop — see [`bench/README.md`](bench/README.md).
 pip install "git+https://github.com/sirokujira/cppast2autopxd.git"
 python pxdgen/generate.py           # rewrites src/pcl/pxd/**/*.pxd
 python pxdgen/generate.py --check   # CI mode: fail if committed pxd is stale
+python pxdgen/check_pcl.py          # every declaration against the installed PCL
 ```
 
 `src/pcl/pxd/` mirrors PCL's own directory tree — a flat layout would

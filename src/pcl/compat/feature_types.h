@@ -6,6 +6,7 @@
 
 #include <list>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include <pcl/Vertices.h>
@@ -13,11 +14,13 @@
 #include <pcl/features/crh.h>
 #include <pcl/features/fpfh.h>
 #include <pcl/features/from_meshes.h>
+#include <pcl/features/grsd.h>
 #include <pcl/features/multiscale_feature_persistence.h>
 #include <pcl/features/organized_edge_detection.h>
 #include <pcl/features/pfh_tools.h>
 #include <pcl/features/statistical_multiscale_interest_region_extraction.h>
 #include <pcl/keypoints/susan.h>
+#include <pcl/pcl_config.h>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 
@@ -57,6 +60,28 @@ inline void setCRHCentroid(
     Eigen::Vector4f centroid(x, y, z, 0.0f);
     estimator.setCentroid(centroid);
 }
+
+using GRSD =
+    pcl::GRSDEstimation<pcl::PointXYZ, pcl::Normal, pcl::GRSDSignature21>;
+
+/// GRSD runs RSD inside; its two RSD settings became reachable in 1.13.
+#if PCL_VERSION_COMPARE(>=, 1, 13, 0)
+inline void setGRSDSubdivisions(GRSD& estimator, int count) {
+    estimator.setNrSubdivisions(count);
+}
+
+inline void setGRSDPlaneRadius(GRSD& estimator, double radius) {
+    estimator.setPlaneRadius(radius);
+}
+#else
+inline void setGRSDSubdivisions(GRSD&, int) {
+    throw std::runtime_error("GRSD's subdivisions need PCL 1.13 or newer");
+}
+
+inline void setGRSDPlaneRadius(GRSD&, double) {
+    throw std::runtime_error("GRSD's plane radius needs PCL 1.13 or newer");
+}
+#endif
 
 inline void approximateNormals(const pcl::PointCloud<pcl::PointXYZ>& cloud,
                                const std::vector<pcl::Vertices>& polygons,
