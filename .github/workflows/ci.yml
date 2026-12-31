@@ -164,6 +164,12 @@ jobs:
             vtk=9.0.1=qt*
             eigen=3.3
             boost-cpp
+      # VTK's config asks for Qt5Gui, whose own asks for GL/gl.h: the one
+      # thing conda-forge leaves to the system.
+      - name: Install OpenGL headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl-dev libegl-dev clang
       - name: Build package
         run: |
           echo "PCL_ROOT=$MAMBA_ROOT_PREFIX/envs/pcl" >> "$GITHUB_ENV"
@@ -171,8 +177,6 @@ jobs:
           CMAKE_PREFIX_PATH="$PCL_ROOT" pip install -v .
       - name: Run runtime tests
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang
           pip install pytest "git+https://github.com/sirokujira/cppast2autopxd.git"
           # only now: apt and pip should not load conda-forge's libraries
           export LD_LIBRARY_PATH="$PCL_ROOT/lib"
