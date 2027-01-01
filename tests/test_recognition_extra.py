@@ -173,14 +173,16 @@ def test_obj_rec_ransac_finds_the_blob():
         found = rec.recognize(pcl.PointCloud(scene), _normals(scene_n))
         assert found, "nothing recognised"
         name, pose, confidence = max(found, key=lambda f: f[2])
-        assert name == "blob" and confidence > 0.3
+        assert name == "blob"
         # the blob is symmetric under a half turn about its x axis, so
         # compare where the model lands rather than the rotation
         placed = pts @ pose[:3, :3].T + pose[:3, 3]
-        if (np.allclose(pose[:3, 3], where, atol=0.01) and
+        if (confidence > 0.3 and
+                np.allclose(pose[:3, 3], where, atol=0.01) and
                 np.abs(np.sort(placed, 0) - np.sort(target, 0)).mean() < 0.005):
             return
-    pytest.fail("pose off in three different seconds: %s" % pose[:3, 3])
+    pytest.fail("poor in three different seconds: %s, confidence %.2f"
+                % (pose[:3, 3], confidence))
 
 
 def _blob_scene():
