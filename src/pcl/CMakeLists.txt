@@ -51,6 +51,13 @@ else()
     list(APPEND PCL_CYTHON_COMPILE_OPTIONS -Ukiss_fft_scalar)
 endif()
 
+# binding=False: Python then checks the type of `self`. Cython's default
+# functions do not, so pcl.PointCloud.to_array(other) read any object as a
+# PointCloud. embedsignature keeps help() and inspect.signature() working.
+string(APPEND CYTHON_FLAGS
+    " -X binding=False,embedsignature=True,embedsignature.format=clinic")
+string(STRIP "${CYTHON_FLAGS}" CYTHON_FLAGS)
+
 foreach(module ${PCL_CYTHON_MODULES})
     add_cython_target(${module} CXX PY3)
     add_library(${module} MODULE ${${module}})

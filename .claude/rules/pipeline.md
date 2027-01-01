@@ -773,6 +773,12 @@ from Python. `src/pcl/CMakeLists.txt` adds `-Ukiss_fft_scalar` (MSVC
 
 ## Cython traps found the hard way
 
+- **Cython's default methods do not check `self`.** With `binding=True`
+  (the default since 3.0) `pcl.PointCloud.to_array(other)` reads any object
+  as a PointCloud: of 1,703 methods given a float, 1,050 crashed and the
+  rest went on with garbage. `src/pcl/CMakeLists.txt` sets `binding=False`
+  for every module, plus a clinic-format `embedsignature` so that
+  `inspect.signature()` still works; `tests/test_self_type.py` checks it.
 - **No comprehension or generator over a C++ reference.** Cython builds a
   closure that holds the reference, and the generated scope object
   segfaults on construction. `_polygon_list` in `_surface.pyx` uses plain
