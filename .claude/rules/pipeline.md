@@ -198,9 +198,9 @@ path), and get a mirror header like any other.
 
 The rule that makes them work: a shim exposes ONE name Cython can express
 and keeps everything else on the C++ side. `grabber_callback.h` is the
-worked example — it hides both a `std::function` (unbuildable from a
-Python callable) and a `boost::signals2::connection` (a type nothing
-above needs), exposing a C function pointer plus an opaque `void*`.
+worked example — it hides a `std::function` (unbuildable from a Python
+callable) and the thread rules below, exposing a C function pointer plus
+an object that holds the handler.
 
 A shim lives in its own namespace (`pclcompat`), so its signatures name
 PCL's types with a `pcl::` qualifier the extern block does not own. Those
@@ -215,9 +215,38 @@ and it must swallow every Python exception: letting one unwind out of a
 `noexcept` C function called from a signals2 slot is `std::terminate`,
 i.e. the interpreter dies with no traceback. Print and continue instead.
 
-Whatever the C++ side holds a `void*` to must be kept alive by the
-wrapper for as long as a callback can fire, and disconnected in
-`__dealloc__` BEFORE the grabber is freed.
+The other direction is easier to miss. PCL waits for the frame in flight
+in `stop()`, `start()` and the destructor (PCDGrabber's timer holds its
+mutex during the callback, HDLGrabber joins its threads), and that frame
+may be waiting for the GIL. Measured before `CloudStream` existed:
+dropping a streaming grabber hung, so did leaving Python while one ran,
+replacing a handler segfaulted, `stop()` inside a handler never returned.
+The rules `grabber_callback.h` and `_grabber.pyx` now follow:
+
+- Anything that waits for PCL's thread runs `nogil`, `__dealloc__`
+  included.
+- The slot is never given the handler itself. A frame waiting for the GIL
+  would call one that was replaced meanwhile; it gets a `CloudTarget`, and
+  reads the handler from it with the GIL held. Whoever changes the handler
+  holds the GIL and tells the C++ side BEFORE dropping the reference.
+- `@cython.no_gc_clear`, or the collector drops the handler before
+  `__dealloc__` has stopped the thread that calls it.
+- Inside a callback PCL can neither be stopped nor deleted by that thread;
+  a helper thread does it.
+- An `atexit` hook stops every stream: during finalization a thread that
+  asks for the GIL never gets it.
+
+HDLGrabber has faults of its own (1.11 through 1.15): its packet queue
+stays closed after `stop()`, so a restart delivers nothing and the shim
+builds a new grabber; and a .pcap libpcap cannot open is a null pointer it
+goes on with, so `_check_capture` looks at the header first. Test such
+things in a subprocess with a timeout (`test_grabber.py`), or a hang takes
+the test run with it.
+
+A class whose C++ object is made in `__init__` rather than `__cinit__` can
+be reached without it (`__new__`, a subclass that forgets `super()`), so
+its methods need a check; making every type with `__new__` alone and
+calling each member in a forked child found the grabbers and comparators.
 
 ## Upstream bugs belong in the wrapper, not in the caller's lap
 
@@ -666,6 +695,23 @@ weights are NaN on a single colour (beta = 1 / 0) or for two coincident
 points, and its graph asserts. The demosaicing in `debayer.cpp` handles
 the first and last 2 x 2 block apart, so an odd side or one below 4
 writes past the image.
+
+The leak sweep: run each runtime test some twenty times in one process and
+compare `mallinfo2()` between rounds (one minute for all of them;
+valgrind then names the allocation). `ObjRecRANSAC` lost 270 KB a call,
+and the cause was a wrong answer: `ORROctreeZProjection::build` passes its
+members `num_pixels_x_` / `num_pixels_y_` to `getPixelCoordinates` as the
+output, so they end as the last leaf's pixel (1.11 through 1.15).
+`clear()` then frees only that much, and `getPixel` knows nothing beyond
+it: one scene gave confidence 0.64, 0.2 or nothing depending on the order
+of its points. `CompleteObjRecRANSAC` repeats `recognize()` with the size
+restored, through pointers to the protected members. `UnaryClassifier`
+never deletes its FLANN index (190 KB for 3,000 points);
+`NearestCentreClassifier` does that one linear search itself, with
+identical labels. Left alone, being small and inside PCL's library: CRH's
+FFT plan (2.4 KB per `compute()`, 7 KB with an alignment), libpng's info
+struct (0.7 KB per image coded or decoded), the capture handle a LiDAR
+replay never closes (10 KB per start).
 
 Not every quirk is worth absorbing, though. PCL's octree treats the FIRST
 point of a cloud specially: `voxelSearch` can miss it, and

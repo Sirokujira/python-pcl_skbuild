@@ -306,7 +306,90 @@ private:
 
 // --- ObjRecRANSAC ----------------------------------------------------------------
 
-/// pcl::recognition::ObjRecRANSAC with its outputs flattened.
+/// The size of an ORROctreeZProjection, which its build() loses: it writes
+/// the pixel coordinates of each octree leaf into num_pixels_x_ and
+/// num_pixels_y_ themselves (1.11 through 1.15), so they end up being the
+/// last leaf's. getPixel() then knows nothing beyond that leaf, and
+/// clear() frees only the part before it.
+struct ProjectionSize : pcl::recognition::ORROctreeZProjection {
+    static void restore(pcl::recognition::ORROctreeZProjection& image) {
+        // Through pointers to members, as the object is not one of ours.
+        using Self = ProjectionSize;
+        const float size = image.*(&Self::pixel_size_);
+        image.*(&Self::num_pixels_x_) =
+            static_cast<int>(image.*(&Self::extent_x_) / size + 0.5f);
+        image.*(&Self::num_pixels_y_) =
+            static_cast<int>(image.*(&Self::extent_y_) / size + 0.5f);
+    }
+};
+
+/// ObjRecRANSAC whose recognize() restores the size above, and deletes the
+/// bounded objects PCL leaves behind. With PCL's, an object further along
+/// x or y than the scene's last point is never found: the same scene gave
+/// confidence 0.64, 0.2 or nothing depending on the order of its points.
+/// The steps are PCL's own, in full recognition mode.
+class CompleteObjRecRANSAC : public pcl::recognition::ObjRecRANSAC {
+public:
+    using pcl::recognition::ObjRecRANSAC::ObjRecRANSAC;
+
+    void recognizeAll(const PointCloudIn& scene, const PointCloudN& normals,
+                      std::list<Output>& found, double success_probability) {
+        using namespace pcl::recognition;
+        clearTestData();
+        scene_octree_.build(scene, voxel_size_, &normals);
+        std::vector<ORROctree::Node*>& leaves = scene_octree_.getFullLeaves();
+        if (leaves.empty()) {
+            return;     // no point has a normal
+        }
+        scene_octree_proj_.build(scene_octree_, abs_zdist_thresh_,
+                                 abs_zdist_thresh_);
+        ProjectionSize::restore(scene_octree_proj_);
+
+        scene_octree_points_ = PointCloudIn::Ptr(new PointCloudIn());
+        scene_octree_.getFullLeavesPoints(*scene_octree_points_);
+        if (do_icp_hypotheses_refinement_) {
+            trimmed_icp_.init(scene_octree_points_);
+            trimmed_icp_.setNewToOldEnergyRatio(0.99f);
+        }
+
+        const int iterations =
+            std::min(computeNumberOfIterations(
+                         success_probability >= 1.0 ? 0.99
+                                                    : success_probability),
+                     static_cast<int>(leaves.size()));
+        sampleOrientedPointPairs(iterations, leaves,
+                                 sampled_oriented_point_pairs_);
+
+        std::list<HypothesisBase> candidates;
+        const int count =
+            generateHypotheses(sampled_oriented_point_pairs_, candidates);
+        HypothesisOctree grouped;
+        groupHypotheses(candidates, count, transform_space_, grouped);
+        candidates.clear();
+
+        ORRGraph<Hypothesis> close;
+        buildGraphOfCloseHypotheses(grouped, close);
+        filterGraphOfCloseHypotheses(close, accepted_hypotheses_);
+        close.clear();
+
+        std::vector<std::unique_ptr<BVHH::BoundedObject>> owner;
+        std::vector<BVHH::BoundedObject*> objects;
+        for (auto& hypothesis : accepted_hypotheses_) {
+            owner.emplace_back(new BVHH::BoundedObject(&hypothesis));
+            objects.push_back(owner.back().get());
+            hypothesis.computeCenterOfMass(objects.back()->getCentroid());
+            hypothesis.computeBounds(objects.back()->getBounds());
+        }
+        BVHH tree;
+        tree.build(objects);
+        ORRGraph<Hypothesis*> conflicts;
+        buildGraphOfConflictingHypotheses(tree, conflicts);
+        filterGraphOfConflictingHypotheses(conflicts, found);
+        clearTestData();
+    }
+};
+
+/// The recogniser above with its outputs flattened.
 class ObjectRecognizer {
 public:
     ObjectRecognizer(float pair_width, float voxel_size)
@@ -345,7 +428,7 @@ public:
                    std::vector<float>& transforms,
                    std::vector<float>& confidences) {
         std::list<pcl::recognition::ObjRecRANSAC::Output> found;
-        rec_.recognize(scene, normals, found, success_probability);
+        rec_.recognizeAll(scene, normals, found, success_probability);
         names.clear();
         transforms.clear();
         confidences.clear();
@@ -366,7 +449,7 @@ public:
     }
 
 private:
-    pcl::recognition::ObjRecRANSAC rec_;
+    CompleteObjRecRANSAC rec_;
 };
 
 // --- ImplicitShapeModelEstimation ------------------------------------------------

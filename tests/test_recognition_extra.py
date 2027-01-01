@@ -183,6 +183,88 @@ def test_obj_rec_ransac_finds_the_blob():
     pytest.fail("pose off in three different seconds: %s" % pose[:3, 3])
 
 
+def _blob_scene():
+    pts, nrm = _blob(80)
+    rot = _rotation((0.3, 1.0, 0.2), 0.8)
+    where = np.array([0.2, -0.1, 1.0])
+    seen, seen_n = _visible(pts, nrm, rot, where)
+    gx, gz = np.meshgrid(np.arange(-0.4, 0.8, 0.01), np.arange(0.6, 1.6, 0.01))
+    floor = np.stack([gx.ravel(), np.full(gx.size, 0.15), gz.ravel()], 1)
+    scene = np.vstack([seen, floor]).astype(np.float32)
+    scene_n = np.vstack([seen_n, np.tile([0, -1, 0], (len(floor), 1))])
+    return pts, nrm, scene, scene_n, where
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_obj_rec_ransac_does_not_depend_on_the_order_of_points(axis):
+    """PCL loses the size of its depth image and takes the last point's
+    pixel for it: nothing beyond that point was ever recognised. Here the
+    scene ends at its smallest x (or y)."""
+    pts, nrm, scene, scene_n, where = _blob_scene()
+    order = np.argsort(-scene[:, axis])
+    rec = pcl.ObjRecRANSAC(pair_width=0.1, voxel_size=0.015)
+    rec.add_Model(pcl.PointCloud(pts), _normals(nrm), "blob")
+    found = rec.recognize(pcl.PointCloud(scene[order]),
+                          _normals(scene_n[order]))
+    assert found, "nothing recognised"
+    assert max(f[2] for f in found) > 0.5
+
+
+def test_obj_rec_ransac_without_scene_normals():
+    """No usable normal leaves PCL's octree empty: nothing is found."""
+    pts, nrm, scene, scene_n, where = _blob_scene()
+    rec = pcl.ObjRecRANSAC(pair_width=0.1, voxel_size=0.015)
+    rec.add_Model(pcl.PointCloud(pts), _normals(nrm), "blob")
+    assert rec.recognize(pcl.PointCloud(scene),
+                         _normals(np.zeros_like(scene_n))) == []
+
+
+def _heap_in_use():
+    """Bytes glibc's malloc has handed out, or None elsewhere."""
+    import ctypes
+    import gc
+
+    class Info(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_size_t) for n in
+                    "arena ordblks smblks hblks hblkhd usmblks fsmblks "
+                    "uordblks fordblks keepcost".split()]
+
+    try:
+        mallinfo2 = ctypes.CDLL(None).mallinfo2
+    except (AttributeError, TypeError, OSError):
+        return None
+    mallinfo2.restype = Info
+    gc.collect()
+    info = mallinfo2()
+    return info.uordblks + info.hblkhd
+
+
+@pytest.mark.skipif(_heap_in_use() is None, reason="needs glibc 2.33")
+def test_recognition_and_classification_give_their_memory_back():
+    """PCL lost 270 KB in every ObjRecRANSAC recognition of this scene, and
+    30 KB for every 500 points a UnaryClassifier labels."""
+    pts, nrm, scene, scene_n, where = _blob_scene()
+    rec = pcl.ObjRecRANSAC(pair_width=0.1, voxel_size=0.015)
+    rec.add_Model(pcl.PointCloud(pts), _normals(nrm), "blob")
+    cloud, normals = pcl.PointCloud(scene), _normals(scene_n)
+    classifier = pcl.UnaryClassifier()
+    classifier.set_ClusterSize(2)
+    classifier.set_NormalRadiusSearch(0.05)
+    classifier.set_FPFHRadiusSearch(0.08)
+    few = pcl.PointCloud(scene[:500])
+    classifier.set_TrainedFeatures([classifier.train(few)])
+
+    for call in (lambda: rec.recognize(cloud, normals),
+                 lambda: classifier.segment(few)):
+        for _ in range(3):
+            call()
+        before = _heap_in_use()
+        for _ in range(6):
+            call()
+        assert (_heap_in_use() - before) / 6 < 10000
+
+
+
 def test_obj_rec_ransac_arguments():
     pts, nrm = _blob(20)
     rec = pcl.ObjRecRANSAC(0.1, 0.01)

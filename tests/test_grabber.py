@@ -9,8 +9,12 @@ bridge -- including the fact that PCL calls back from its own thread --
 without hardware attached.
 """
 
+import gc
 import os
+import subprocess
+import sys
 import threading
+import weakref
 
 import numpy as np
 import pytest
@@ -247,6 +251,158 @@ def test_grabber_survives_being_dropped_while_running(pcd_files):
     del grabber  # no crash, no hang
 
 
+# Each of these ended the process or never returned, so they run in one of
+# their own: a hang is then a failure here instead of a stuck test run.
+_PRELUDE = """
+import faulthandler, gc, sys, threading, time
+import pcl
+faulthandler.enable()
+sys.setswitchinterval(1e-4)
+files = sys.argv[1:]
+
+def grabber():
+    return pcl.PCDGrabber(files, 2000.0, True)
+
+class Handler:
+    # its attributes go with it, so a call after that shows
+    def __init__(self):
+        self.calls = []
+    def __call__(self, cloud):
+        self.calls.append(cloud.size)
+        sum(range(300))
+
+def busy(seconds):
+    # holds the GIL, so that a frame is usually waiting for it
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
+        pass
+"""
+
+
+def _run(body, files, timeout=60):
+    done = subprocess.run(
+        [sys.executable, "-c", _PRELUDE + body + "\nprint('finished')"]
+        + [str(f) for f in files],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
+        universal_newlines=True)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip().endswith("finished")
+    assert "Traceback" not in done.stderr, done.stderr
+    return done.stdout
+
+
+def test_dropping_a_streaming_grabber_never_waits_for_itself(pcd_files):
+    """PCL joins its thread in the destructor, and that thread may be
+    waiting for the GIL."""
+    _run("""
+for k in range(60):
+    g = grabber()
+    g.register_callback(Handler())
+    g.start()
+    busy(0.002 * (k % 4 + 1))
+    del g
+""", pcd_files)
+
+
+def test_interpreter_exits_while_streaming(pcd_files):
+    _run("""
+g = grabber()
+g.register_callback(Handler())
+g.start()
+sys.kept = grabber()
+sys.kept.register_callback(Handler())
+sys.kept.start()
+busy(0.05)
+""", pcd_files)
+
+
+def test_handlers_can_be_replaced_while_streaming(pcd_files):
+    """A frame already waiting for the GIL must not reach the handler that
+    was replaced: nothing keeps that one alive."""
+    _run("""
+g = grabber()
+g.start()
+for k in range(1500):
+    g.register_callback(Handler())
+    busy(0.0007)
+    if k % 2:
+        g.unregister_callback()
+g.stop()
+""", pcd_files)
+
+
+def test_a_handler_can_drop_its_own_grabber(pcd_files):
+    _run("""
+box = [grabber()]
+dropped = threading.Event()
+def handler(cloud):
+    box.clear()
+    dropped.set()
+box[0].register_callback(handler)
+box[0].start()
+assert dropped.wait(30)
+time.sleep(0.1)
+""", pcd_files)
+
+
+def test_a_handler_can_stop_its_own_grabber(pcd_files):
+    out = _run("""
+g = grabber()
+seen = []
+done = threading.Event()
+def handler(cloud):
+    seen.append(cloud.size)
+    g.stop()
+    g.stop()
+    assert not g.is_running()
+    done.set()
+g.register_callback(handler)
+for k in range(3):
+    done.clear()
+    g.start()
+    assert done.wait(30)
+    time.sleep(0.02)
+    assert not g.is_running()
+print("frames", len(seen))
+""", pcd_files)
+    assert "frames 3" in out     # one per start: stop() means no more
+
+
+def test_start_inside_a_handler(pcd_files):
+    """Already running: nothing to do. After stop(): that is not done
+    until the handler returns, so it says so."""
+    _run("""
+g = grabber()
+result = []
+done = threading.Event()
+def handler(cloud):
+    g.start()
+    g.stop()
+    try:
+        g.start()
+    except RuntimeError as e:
+        result.append(str(e))
+    done.set()
+g.register_callback(handler)
+g.start()
+assert done.wait(30)
+assert "handler returns" in result[0], result
+""", pcd_files)
+
+
+def test_a_handler_that_refers_to_its_grabber_is_collected(pcd_files):
+    class Owner:
+        pass
+
+    owner = Owner()
+    gone = weakref.ref(owner)
+    owner.grabber = pcl.PCDGrabber(pcd_files, FPS, True)
+    owner.grabber.register_callback(lambda cloud, owner=owner: None)
+    del owner
+    gc.collect()
+    assert gone() is None
+
+
 # --- the mode PCL cannot run --------------------------------------------
 
 def test_trigger_mode_is_refused_rather_than_aborting(pcd_files):
@@ -284,3 +440,35 @@ def test_hdl_grabber_accepts_a_callback():
     assert grabber.has_callback is True
     grabber.unregister_callback()
     assert grabber.has_callback is False
+
+
+def test_hdl_grabber_says_when_init_was_skipped():
+    """A subclass that forgets super().__init__() used to segfault."""
+    class Forgetful(pcl.HDLGrabber):
+        def __init__(self):
+            pass
+
+    grabber = Forgetful()
+    for call in (grabber.start, grabber.stop, grabber.is_running,
+                 grabber.get_name, grabber.get_maximum_number_of_lasers,
+                 lambda: grabber.register_callback(print)):
+        with pytest.raises(RuntimeError, match="__init__"):
+            call()
+
+
+def test_hdl_corrections_file_is_checked(tmp_path):
+    """PCL logs a file it cannot read and uses no corrections at all."""
+    with pytest.raises(FileNotFoundError):
+        pcl.HDLGrabber(str(tmp_path / "missing.xml"))
+    broken = tmp_path / "broken.xml"
+    broken.write_text("not xml")
+    with pytest.raises(ValueError, match="XML"):
+        pcl.HDLGrabber(str(broken))
+    layout = ("<boost_serialization><DB><points_><item><px><id_>%d</id_>"
+              "<vertCorrection_>1</vertCorrection_></px></item></points_>"
+              "</DB></boost_serialization>")
+    broken.write_text(layout % 64)       # PCL writes past its array
+    with pytest.raises(ValueError, match="0 to 63"):
+        pcl.HDLGrabber(str(broken))
+    broken.write_text(layout % 63)
+    assert not pcl.HDLGrabber(str(broken)).is_running()

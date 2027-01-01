@@ -29,6 +29,10 @@
 //    refine() appends grown pixels out of order; the refined wall of a
 //    test scene ended on the image corner and got an empty contour.
 //    multiPlaneSegmentAndRefine re-traces from the raster-last inlier.
+//  * UnaryClassifier::queryFeatureDistances never deletes the FLANN index
+//    it builds, nor two small matrices per point (190 KB a call on a
+//    3,000-point cloud). NearestCentreClassifier does that one search
+//    itself.
 //
 // randomWalker works on any boost graph; randomWalkerSegment builds one
 // from an edge list, so the caller never needs a boost type.
@@ -526,39 +530,65 @@ inline void unaryTrainWithLabels(
     }
 }
 
+/// UnaryClassifier's segment() without its leak: PCL's FPFH, then the
+/// nearest centre by PCL's measure, FLANN's chi-square distance. PCL uses
+/// FLANN's linear index, so this is the same exhaustive search.
+class NearestCentreClassifier : public pcl::UnaryClassifier<pcl::PointXYZ> {
+public:
+    /// The index of each point's nearest centre (33 values each in
+    /// `centres`), or -1 when none is closer than `threshold`.
+    void nearest(const std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>>& cloud,
+                 const std::vector<float>& centres, float threshold,
+                 std::vector<int>& out) {
+        pcl::PointCloud<pcl::FPFHSignature33>::Ptr features(
+            new pcl::PointCloud<pcl::FPFHSignature33>);
+        computeFPFH(cloud, features, normal_radius_search_,
+                    fpfh_radius_search_);
+        const std::size_t count = centres.size() / 33;
+        out.assign(features->size(), -1);
+        for (std::size_t i = 0; i < features->size(); ++i) {
+            const float* query = (*features)[i].histogram;
+            float best = threshold;
+            for (std::size_t c = 0; c < count; ++c) {
+                const float distance = chiSquare(query, &centres[33 * c]);
+                if (distance < best) {
+                    best = distance;
+                    out[i] = static_cast<int>(c);
+                }
+            }
+        }
+    }
+
+private:
+    static float chiSquare(const float* a, const float* b) {
+        float total = 0.0f;
+        for (int k = 0; k < 33; ++k) {
+            const float sum = a[k] + b[k];
+            if (sum > 0) {
+                const float difference = a[k] - b[k];
+                total += difference * difference / sum;
+            }
+        }
+        return total;
+    }
+};
+
 /// Assign each point to the trained set whose nearest centre (chi-square
 /// over FPFH) is within `threshold`: out[i] is that set's position in
-/// `centres`, or -1. Every set must hold the same number of centres --
-/// PCL strides through them by the first set's size.
+/// `centres`, or -1. Every set holds the same number of centres.
 inline void unarySegment(
     const std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>>& cloud,
     const std::vector<float>& centres, int sets, float threshold,
     float normal_radius, float fpfh_radius, std::vector<int>& out) {
-    const std::size_t per_set = centres.size() / 33 / sets;
-    std::vector<pcl::PointCloud<pcl::FPFHSignature33>::Ptr> trained;
-    for (int s = 0; s < sets; ++s) {
-        pcl::PointCloud<pcl::FPFHSignature33>::Ptr one(
-            new pcl::PointCloud<pcl::FPFHSignature33>);
-        one->resize(per_set);
-        for (std::size_t i = 0; i < per_set; ++i) {
-            const float* src = &centres[33 * (s * per_set + i)];
-            std::copy(src, src + 33, (*one)[i].histogram);
+    const int per_set = static_cast<int>(centres.size() / 33) / sets;
+    NearestCentreClassifier classifier;
+    classifier.setNormalRadiusSearch(normal_radius);
+    classifier.setFPFHRadiusSearch(fpfh_radius);
+    classifier.nearest(cloud, centres, threshold, out);
+    for (int& index : out) {
+        if (index >= 0) {
+            index /= per_set;
         }
-        trained.push_back(one);
-    }
-    pcl::UnaryClassifier<pcl::PointXYZ> classifier;
-    configureUnary(classifier, static_cast<unsigned int>(per_set),
-                   normal_radius, fpfh_radius);
-    classifier.setInputCloud(cloud);
-    classifier.setTrainedFeatures(trained);
-    classifier.setFeatureThreshold(threshold);
-    pcl::PointCloud<pcl::PointXYZRGBL>::Ptr labelled(
-        new pcl::PointCloud<pcl::PointXYZRGBL>);
-    classifier.segment(labelled);
-    // PCL writes 1 for "no match" and set + 2 otherwise
-    out.resize(labelled->size());
-    for (std::size_t i = 0; i < labelled->size(); ++i) {
-        out[i] = static_cast<int>((*labelled)[i].label) - 2;
     }
 }
 

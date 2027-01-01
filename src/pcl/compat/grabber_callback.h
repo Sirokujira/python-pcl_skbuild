@@ -10,30 +10,33 @@
 //  * `pcl::Grabber::registerCallback` takes a `std::function<T>` (it took
 //    `boost::function` before PCL 1.11). Cython cannot build a
 //    std::function from a Python callable, so the shim builds one from a
-//    C function pointer plus an opaque user-data pointer -- both of which
-//    Cython CAN provide, the first as a `cdef ... noexcept nogil`
+//    C function pointer plus an opaque pointer to the handler -- both of
+//    which Cython CAN provide, the first as a `cdef ... noexcept nogil`
 //    function and the second as the Python callable itself.
-//  * `registerCallback` returns a `boost::signals2::connection`. Nothing
-//    above this layer needs to know that type, so CloudCallback owns it
-//    and exposes connect/disconnect/connected instead.
+//  * A grabber has a thread of its own, which takes the GIL to deliver a
+//    frame. CloudStream owns the grabber and keeps that thread and the
+//    caller's from waiting for each other.
 //
 // OWNERSHIP: PCL hands the slot a `ConstPtr` to a cloud it allocated for
 // that frame and drops its own reference once the signal returns, so the
 // const_pointer_cast below hands the caller what becomes the sole owner.
-// The cast is safe for that reason -- but if several callbacks are
-// registered on one grabber they share the frame, so a callback must
-// treat the cloud as read-only unless it is the only registration.
+// The cast is safe for that reason, and because CloudStream registers
+// the only callback a grabber has.
 //
 // THREADING: PCL invokes callbacks on the grabber's own thread. The
 // function pointer therefore runs without the GIL held, and the Cython
 // side is responsible for acquiring it (see src/pcl/_grabber.pyx).
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <stdexcept>
 #include <string>
-
-#include <boost/signals2/connection.hpp>
+#include <thread>
+#include <utility>
+#include <vector>
 
 #include <pcl/io/grabber.h>
 #include <pcl/io/hdl_grabber.h>
@@ -47,55 +50,254 @@ namespace pclcompat {
 using Cloud = pcl::PointCloud<pcl::PointXYZ>;
 using CloudPtr = std::shared_ptr<Cloud>;
 
-/// Signature of the C callback Cython supplies.
-typedef void (*CloudCallbackFn)(CloudPtr cloud, void* user_data);
-
-/// Owns one registration on a grabber's point-cloud signal.
-class CloudCallback {
+/// Where a stream's frames go: an opaque pointer to the Python handler.
+///
+/// The pointer is BORROWED, and a frame may already be waiting for the GIL
+/// when the handler is replaced. So the callback is not given the handler
+/// but this object, which the slot keeps alive, and reads the handler from
+/// it once it holds the GIL -- which whoever changes it holds too.
+class CloudTarget {
 public:
-    CloudCallback() = default;
+    void* handler() const { return handler_.load(); }
+    void set(void* handler) { handler_.store(handler); }
 
-    // Disconnecting on destruction means a dropped wrapper can never leave
-    // the grabber calling into freed user data.
-    ~CloudCallback() { disconnect(); }
+private:
+    std::atomic<void*> handler_{nullptr};
+};
 
-    CloudCallback(const CloudCallback&) = delete;
-    CloudCallback& operator=(const CloudCallback&) = delete;
+/// Signature of the C callback Cython supplies.
+typedef void (*CloudCallbackFn)(CloudPtr cloud, CloudTarget* target);
 
-    // One overload per concrete grabber rather than a single
-    // `pcl::Grabber*`: that spares Cython an upcast it cannot express
-    // safely, and adding a grabber is one more three-line overload.
-    void connect(pcl::PCDGrabber<pcl::PointXYZ>* grabber,
-                 CloudCallbackFn fn, void* user_data) {
-        connectBase(grabber, fn, user_data);
+/// A PCL grabber together with the thread rules PCL leaves to the caller.
+///
+/// PCL holds a lock of its own (PCDGrabber) or joins its own thread
+/// (HDLGrabber) in stop(), start() and the destructor, so
+///
+/// - none of them may run while the caller holds the GIL: a frame in
+///   flight waits for the GIL, and PCL waits for the frame;
+/// - none of them may run inside a callback: PCL would wait for itself.
+///   Stopping after the frame one wanted is the obvious thing to write in
+///   a handler, so stop() works there: the handler gets no more frames and
+///   a helper thread stops PCL once the callback has returned.
+///
+/// stop() is not reentrant in HDLGrabber (two callers join and delete the
+/// same thread), so `control_` admits one caller at a time.
+class CloudStream {
+public:
+    using GrabberPtr = std::shared_ptr<pcl::Grabber>;
+
+    CloudStream(std::function<GrabberPtr()> make, bool restartable,
+                CloudCallbackFn fn)
+        : make_(std::move(make)), restartable_(restartable), fn_(fn),
+          state_(std::make_shared<State>()) {
+        build();
     }
 
-    void connect(pcl::HDLGrabber* grabber,
-                 CloudCallbackFn fn, void* user_data) {
-        connectBase(grabber, fn, user_data);
-    }
-
-    void disconnect() {
-        if (connection_.connected()) {
-            connection_.disconnect();
+    ~CloudStream() {
+        try {
+            stop();
+        } catch (const std::exception&) {
+            // Nobody left to tell, and a destructor must not throw.
         }
     }
 
-    bool connected() const { return connection_.connected(); }
+    CloudStream(const CloudStream&) = delete;
+    CloudStream& operator=(const CloudStream&) = delete;
 
-private:
-    void connectBase(pcl::Grabber* grabber, CloudCallbackFn fn,
-                     void* user_data) {
-        disconnect();
-        std::function<void(const Cloud::ConstPtr&)> slot =
-            [fn, user_data](const Cloud::ConstPtr& cloud) {
-                fn(std::const_pointer_cast<Cloud>(cloud), user_data);
-            };
-        connection_ = grabber->registerCallback(slot);
+    /// The caller holds the GIL (see CloudTarget).
+    void setHandler(void* handler) { state_->target.set(handler); }
+
+    void start() {
+        if (inCallback()) {
+            if (state_->stopped) {
+                throw std::runtime_error(
+                    "start() after stop() inside the same callback: the "
+                    "grabber only stops once the handler returns");
+            }
+            return;     // delivering, so running
+        }
+        std::lock_guard<std::mutex> one(control_);
+        settle();
+        if (spent_) {
+            build();
+        }
+        state_->stopped = false;
+        release();
+        grabber_->start();
+        if (!restartable_ && !grabber_->isRunning()) {
+            // HDLGrabber prints why and returns, leaving one of its two
+            // threads behind for a second start() to overwrite.
+            state_->stopped = true;
+            stopGrabber();
+            throw std::runtime_error(
+                "the grabber did not start: it could not listen on its "
+                "UDP port");
+        }
     }
 
-    boost::signals2::connection connection_;
+    void stop() {
+        if (inCallback()) {
+            state_->stopped = true;
+            std::lock_guard<std::mutex> lock(helper_mutex_);
+            if (!busy_ && !helper_.joinable()) {
+                GrabberPtr grabber = current();
+                helper_ = std::thread([grabber] { grabber->stop(); });
+            }
+            return;
+        }
+        std::lock_guard<std::mutex> one(control_);
+        state_->stopped = true;
+        settle();
+        stopGrabber();
+        release();
+    }
+
+    bool isRunning() const {
+        return !state_->stopped && current()->isRunning();
+    }
+
+    std::string getName() const { return current()->getName(); }
+    float getFramesPerSecond() const {
+        return current()->getFramesPerSecond();
+    }
+
+    /// The grabber as what it was made as; null if it is the other kind.
+    pcl::PCDGrabber<pcl::PointXYZ>* pcd() const {
+        return dynamic_cast<pcl::PCDGrabber<pcl::PointXYZ>*>(current().get());
+    }
+    pcl::HDLGrabber* lidar() const {
+        return dynamic_cast<pcl::HDLGrabber*>(current().get());
+    }
+
+    /// Delete `stream`, from any thread: a handler may drop the last
+    /// reference to its own grabber, whose thread cannot join itself.
+    static void destroy(CloudStream* stream) {
+        if (stream->inCallback()) {
+            std::thread([stream] { delete stream; }).detach();
+        } else {
+            delete stream;
+        }
+    }
+
+private:
+    /// What the slot needs, shared with it so that it outlives the stream.
+    struct State {
+        CloudTarget target;
+        std::atomic<bool> stopped{true};
+    };
+
+    /// The stream whose callback this thread is running, if any.
+    static const State*& delivering() {
+        static thread_local const State* current = nullptr;
+        return current;
+    }
+
+    bool inCallback() const { return delivering() == state_.get(); }
+
+    void build() {
+        GrabberPtr fresh = make_();
+        if (auto* to = dynamic_cast<pcl::HDLGrabber*>(fresh.get())) {
+            if (pcl::HDLGrabber* from = lidar()) {
+                float nearest = from->getMinimumDistanceThreshold();
+                float farthest = from->getMaximumDistanceThreshold();
+                to->setMinimumDistanceThreshold(nearest);
+                to->setMaximumDistanceThreshold(farthest);
+            }
+        }
+        std::shared_ptr<State> state = state_;
+        CloudCallbackFn fn = fn_;
+        std::function<void(const Cloud::ConstPtr&)> slot =
+            [state, fn](const Cloud::ConstPtr& cloud) {
+                std::shared_ptr<State> alive = state;
+                if (alive->stopped || !alive->target.handler()) {
+                    return;
+                }
+                delivering() = alive.get();
+                fn(std::const_pointer_cast<Cloud>(cloud), &alive->target);
+                delivering() = nullptr;
+            };
+        fresh->registerCallback(slot);
+        std::lock_guard<std::mutex> lock(grabber_mutex_);
+        // Another thread may be using what pcd() or lidar() returned.
+        retired_ = grabber_;
+        grabber_ = fresh;
+        spent_ = false;
+    }
+
+    GrabberPtr current() const {
+        std::lock_guard<std::mutex> lock(grabber_mutex_);
+        return grabber_;
+    }
+
+    void stopGrabber() {
+        grabber_->stop();
+        spent_ = !restartable_;
+    }
+
+    /// Wait for a stop() a callback asked for, and keep the next callback
+    /// from asking for another one until release().
+    void settle() {
+        std::thread helper;
+        {
+            std::lock_guard<std::mutex> lock(helper_mutex_);
+            busy_ = true;
+            helper.swap(helper_);
+        }
+        if (helper.joinable()) {
+            helper.join();
+            spent_ = !restartable_;
+        }
+    }
+
+    void release() {
+        std::lock_guard<std::mutex> lock(helper_mutex_);
+        busy_ = false;
+    }
+
+    std::function<GrabberPtr()> make_;
+    /// HDLGrabber's packet queue never accepts a packet again once it was
+    /// stopped (1.11 through 1.15), so a second start() runs and delivers
+    /// nothing; such a grabber is built anew instead.
+    bool restartable_;
+    CloudCallbackFn fn_;
+    std::shared_ptr<State> state_;
+    GrabberPtr grabber_;
+    GrabberPtr retired_;
+    mutable std::mutex grabber_mutex_;   // the two pointers above
+
+    std::mutex control_;        // start(), stop() and what they change
+    bool spent_ = false;        // stopped, and cannot be started again
+    std::mutex helper_mutex_;   // busy_ and helper_
+    bool busy_ = false;
+    std::thread helper_;
 };
+
+inline CloudStream* newPcdStream(const std::vector<std::string>& files,
+                                 float frames_per_second, bool repeat,
+                                 CloudCallbackFn fn) {
+    return new CloudStream(
+        [=] {
+            return std::make_shared<pcl::PCDGrabber<pcl::PointXYZ>>(
+                files, frames_per_second, repeat);
+        },
+        true, fn);
+}
+
+inline CloudStream* newHdlStream(const std::string& corrections,
+                                 const std::string& pcap,
+                                 CloudCallbackFn fn) {
+    return new CloudStream(
+        [=] { return std::make_shared<pcl::HDLGrabber>(corrections, pcap); },
+        false, fn);
+}
+
+/// VLP-16 packets differ from HDL ones only in how toPointClouds reads
+/// them; everything the wrapper calls is on the HDLGrabber base.
+inline CloudStream* newVlpStream(const std::string& pcap,
+                                 CloudCallbackFn fn) {
+    return new CloudStream(
+        [=] { return std::make_shared<pcl::VLPGrabber>(pcap); }, false, fn);
+}
 
 /// Whether pcl_io can replay .pcap files. It reads them only when built
 /// with libpcap, and otherwise starts, delivers nothing and reports no
@@ -107,14 +309,5 @@ const bool PCAP_REPLAY = false;
 #else
 const bool PCAP_REPLAY = true;
 #endif
-
-/// A VLPGrabber replaying `pcap_file`, handed back as its HDLGrabber
-/// base: VLP-16 packets differ only in how toPointClouds reads them, and
-/// every call the wrapper makes (start, stop, the sweep signal) is on the
-/// base. The live-network constructor takes a boost::asio address, the
-/// same reason HDLGrabber's is not wrapped.
-inline pcl::HDLGrabber* newVLPGrabber(const std::string& pcap_file) {
-    return new pcl::VLPGrabber(pcap_file);
-}
 
 }  // namespace pclcompat
