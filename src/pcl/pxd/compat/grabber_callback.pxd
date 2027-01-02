@@ -6,21 +6,34 @@
 from libcpp cimport bool
 from libcpp.memory cimport shared_ptr
 from libcpp.string cimport string
+from libcpp.vector cimport vector
 from pcl.pxd.io.hdl_grabber cimport HDLGrabber
 from pcl.pxd.io.pcd_grabber cimport PCDGrabber
 from pcl.pxd.point_cloud cimport PointCloud
 from pcl.pxd.point_types cimport PointXYZ
 
 cdef extern from "pcl/compat/grabber_callback.h" namespace "pclcompat" nogil:
-    ctypedef void (*CloudCallbackFn)(shared_ptr[PointCloud[PointXYZ]] cloud, void* user_data)
+    cdef cppclass CloudTarget:
+        void* handler() except +
 
-    cdef cppclass CloudCallback:
-        CloudCallback() except +
-        void connect(PCDGrabber[PointXYZ]* grabber, CloudCallbackFn fn, void* user_data) except +
-        void connect(HDLGrabber* grabber, CloudCallbackFn fn, void* user_data) except +
-        void disconnect() except +
-        bool connected() except +
+    ctypedef void (*CloudCallbackFn)(shared_ptr[PointCloud[PointXYZ]] cloud, CloudTarget* target)
 
-    HDLGrabber* newVLPGrabber(const string& pcap_file) except +
+    cdef cppclass CloudStream:
+        void setHandler(void* handler) except +
+        void start() except +
+        void stop() except +
+        bool isRunning() except +
+        string getName() except +
+        float getFramesPerSecond() except +
+        PCDGrabber[PointXYZ]* pcd() except +
+        HDLGrabber* lidar() except +
+        @staticmethod
+        void destroy(CloudStream* stream) except +
+
+    CloudStream* newPcdStream(const vector[string]& files, float frames_per_second, bool repeat, CloudCallbackFn fn) except +
+
+    CloudStream* newHdlStream(const string& corrections, const string& pcap, CloudCallbackFn fn) except +
+
+    CloudStream* newVlpStream(const string& pcap, CloudCallbackFn fn) except +
 
     const bool PCAP_REPLAY

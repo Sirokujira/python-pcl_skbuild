@@ -464,3 +464,22 @@ def test_random_walker_leaves_isolated_vertices_unseeded():
         pcl.random_walker([(0, 1)], [0.0], [1, 0])
     with pytest.raises(ValueError, match="vertices"):
         pcl.random_walker([(0, 5)], [1.0], [1, 0])
+
+
+def test_comparators_say_when_init_was_skipped():
+    """A subclass that forgets super().__init__() used to segfault."""
+    class Forgetful(pcl.PlaneCoefficientComparator):
+        def __init__(self):
+            pass
+
+    for name in ("get_AngularThreshold", "get_DistanceThreshold"):
+        with pytest.raises(RuntimeError, match="__init__"):
+            getattr(Forgetful(), name)()
+    grid = np.zeros((6, 6, 3), dtype=np.float32)
+    grid[..., 2] = 1.0
+    cloud = pcl.PointCloud()
+    cloud.from_organized_array(grid)
+    segmentation = pcl.OrganizedConnectedComponentSegmentation(Forgetful())
+    segmentation.set_InputCloud(cloud)
+    with pytest.raises(RuntimeError, match="__init__"):
+        segmentation.segment()

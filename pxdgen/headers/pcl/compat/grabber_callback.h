@@ -10,6 +10,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <pcl/io/hdl_grabber.h>
 #include <pcl/io/pcd_grabber.h>
@@ -18,26 +19,39 @@
 
 namespace pclcompat {
 
-// The C callback Cython supplies: a `cdef ... noexcept nogil` function
-// plus an opaque pointer to the Python callable.
-typedef void (*CloudCallbackFn)(
-    std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>> cloud, void* user_data);
-
-class CloudCallback {
+// Holds the borrowed pointer to the Python handler; read it and change it
+// with the GIL held.
+class CloudTarget {
 public:
-    CloudCallback();
-
-    void connect(pcl::PCDGrabber<pcl::PointXYZ>* grabber,
-                 CloudCallbackFn fn, void* user_data);
-    void connect(pcl::HDLGrabber* grabber,
-                 CloudCallbackFn fn, void* user_data);
-
-    void disconnect();
-    bool connected() const;
+    void* handler() const;
 };
 
-// A VLPGrabber replaying a .pcap, as its HDLGrabber base.
-pcl::HDLGrabber* newVLPGrabber(const std::string& pcap_file);
+// The C callback Cython supplies: a `cdef ... noexcept nogil` function.
+typedef void (*CloudCallbackFn)(
+    std::shared_ptr<pcl::PointCloud<pcl::PointXYZ>> cloud,
+    CloudTarget* target);
+
+// A grabber plus its callback. start, stop and destroy need the GIL
+// RELEASED, setHandler needs it HELD.
+class CloudStream {
+public:
+    void setHandler(void* handler);
+    void start();
+    void stop();
+    bool isRunning() const;
+    std::string getName() const;
+    float getFramesPerSecond() const;
+    pcl::PCDGrabber<pcl::PointXYZ>* pcd() const;
+    pcl::HDLGrabber* lidar() const;
+    static void destroy(CloudStream* stream);
+};
+
+CloudStream* newPcdStream(const std::vector<std::string>& files,
+                          float frames_per_second, bool repeat,
+                          CloudCallbackFn fn);
+CloudStream* newHdlStream(const std::string& corrections,
+                          const std::string& pcap, CloudCallbackFn fn);
+CloudStream* newVlpStream(const std::string& pcap, CloudCallbackFn fn);
 
 // false where pcl_io was built without libpcap (see the shim).
 const bool PCAP_REPLAY = true;

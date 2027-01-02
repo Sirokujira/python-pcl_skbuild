@@ -281,6 +281,65 @@ def test_vlp_grabber_replays_a_capture(tmp_path):
     assert np.allclose(ranges, 5.0, atol=0.05)
 
 
+@pytest.mark.skipif(not pcl.PCAP_SUPPORTED,
+                    reason="this PCL's io was built without libpcap")
+def test_vlp_grabber_can_be_started_again(tmp_path):
+    """PCL's packet queue stays closed once it was stopped: a restarted
+    grabber ran and delivered nothing. Settings survive the restart."""
+    grabber = pcl.VLPGrabber(str(_vlp_capture(tmp_path / "vlp.pcap")))
+    grabber.set_maximum_distance_threshold(50.0)
+    arrived = threading.Event()
+    grabber.register_callback(lambda cloud: arrived.set())
+    grabber.stop()                       # before the first start, too
+    for _ in range(3):
+        arrived.clear()
+        grabber.start()
+        assert arrived.wait(10.0)
+        grabber.stop()
+        assert not grabber.is_running()
+    assert grabber.get_maximum_distance_threshold() == 50.0
+
+
+@pytest.mark.skipif(not pcl.PCAP_SUPPORTED,
+                    reason="this PCL's io was built without libpcap")
+def test_vlp_handler_can_stop_its_grabber(tmp_path):
+    grabber = pcl.VLPGrabber(str(_vlp_capture(tmp_path / "vlp.pcap", 6.2)))
+    sweeps = []
+    stopped = threading.Event()
+
+    def on_sweep(cloud):
+        sweeps.append(cloud.size)
+        grabber.stop()
+        stopped.set()
+
+    grabber.register_callback(on_sweep)
+    for count in (1, 2):
+        stopped.clear()
+        grabber.start()
+        assert stopped.wait(10.0)
+        grabber.stop()
+        assert len(sweeps) == count
+
+
+@pytest.mark.skipif(not pcl.PCAP_SUPPORTED,
+                    reason="this PCL's io was built without libpcap")
+def test_a_bad_capture_raises(tmp_path):
+    """libpcap cannot open it, and PCL goes on with the null pointer."""
+    for kind in (pcl.VLPGrabber, lambda path: pcl.HDLGrabber("", path)):
+        with pytest.raises(FileNotFoundError):
+            kind(str(tmp_path / "missing.pcap"))
+        junk = tmp_path / "junk.pcap"
+        for content in (b"", b"hello" * 100, b"\xd4\xc3\xb2\xa1"):
+            junk.write_bytes(content)
+            with pytest.raises(ValueError, match="packet capture"):
+                kind(str(junk))
+    capture = _vlp_capture(tmp_path / "vlp.pcap")
+    grabber = pcl.VLPGrabber(str(capture))
+    capture.unlink()
+    with pytest.raises(FileNotFoundError):
+        grabber.start()
+
+
 @pytest.mark.skipif(pcl.PCAP_SUPPORTED, reason="this PCL replays .pcap")
 def test_pcap_replay_refused_without_libpcap(tmp_path):
     """PCL without libpcap (conda-forge's) starts the grabber and never

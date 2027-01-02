@@ -94,6 +94,12 @@ cdef class _Comparator:
     def __cinit__(self, *args, **kwargs):
         self.needs_colour = False
 
+    cdef _require_init(self):
+        # A subclass that does not call super().__init__() gets here.
+        if self.params.empty():
+            raise RuntimeError(
+                "%s.__init__() was not called" % type(self).__name__)
+
 
 cdef class EuclideanClusterComparator(_Comparator):
     """Neighbouring pixels join when closer than `distance_threshold`
@@ -119,9 +125,11 @@ cdef class EuclideanClusterComparator(_Comparator):
         self.params = [distance, 1.0 if depth_dependent else 0.0]
 
     def get_DistanceThreshold(self):
+        self._require_init()
         return self.params[0]
 
     def get_DepthDependent(self):
+        self._require_init()
         return self.params[1] != 0.0
 
     def set_Labels(self, labels):
@@ -161,9 +169,11 @@ cdef class _PlaneComparator(_Comparator):
                        1.0 if depth_dependent else 0.0]
 
     def get_AngularThreshold(self):
+        self._require_init()
         return self.params[0]
 
     def get_DistanceThreshold(self):
+        self._require_init()
         return self.params[1]
 
 
@@ -323,6 +333,7 @@ cdef class OrganizedConnectedComponentSegmentation:
         if self.comparator is None:
             raise RuntimeError("no comparator: call set_Comparator() first")
         cdef _Comparator c = self.comparator
+        c._require_init()
         self.set_InputCloud(self.cloud)  # it may have been refilled
         cdef Py_ssize_t n = self.width * self.height
         if n == 0 or n != self.cloud.size:
